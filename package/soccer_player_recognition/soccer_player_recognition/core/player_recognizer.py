@@ -416,7 +416,8 @@ class PlayerRecognizer:
             else:
                 raise RuntimeError("No suitable identification model available")
             
-            return results if isinstance(images, list) else results[0] if results else None
+            # The pipeline already returns a single result for a single image
+            return results
             
         except Exception as e:
             logger.error(f"Identification failed: {e}")
@@ -498,10 +499,7 @@ class PlayerRecognizer:
             
             logger.info(f"Analysis completed in {total_time:.3f} seconds")
             
-            # Update global stats
-            self.performance_stats['total_inferences'] += 1
-            self.performance_stats['total_time'] += total_time
-            
+            # Each model call above already counted itself in performance_stats
             return analysis_results
             
         except Exception as e:
@@ -530,8 +528,11 @@ class PlayerRecognizer:
                 self.models[model_name].to(self.device)
                 
             elif model_name == 'sam2':
-                # Update SAM2 configuration
-                self.models[model_name].config.update(new_config)
+                # SAM2Model keeps its settings as attributes, not in a config dict
+                for key, value in new_config.items():
+                    if not hasattr(self.models[model_name], key):
+                        raise ValueError(f"Unknown SAM2 setting: {key}")
+                    setattr(self.models[model_name], key, value)
                 
             elif model_name == 'siglip':
                 if 'config' in new_config:

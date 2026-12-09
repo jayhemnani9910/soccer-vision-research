@@ -110,8 +110,6 @@ def extract_frames(
 
     def save_frame(frame_idx: int, ts: float, change_reason: str, frame):
         nonlocal scene_id, last_keyframe_time
-        if ts - last_keyframe_time >= fallback_every_n_seconds:
-            change_reason = "fallback"
         filename = out_frames_dir / f"scene_{scene_id:04d}_frame_{frame_idx:06d}.png"
         cv2.imwrite(str(filename), frame)
         frames.append({
@@ -276,7 +274,7 @@ class OpenAIBackend:
             max_tokens=max_new_tokens,
             temperature=0.2,
         )
-        return resp.choices[0].message.content
+        return resp.choices[0].message.content or ""
 
 
 def get_vlm_backend() -> Any:
@@ -417,7 +415,7 @@ def db_insert_frame(conn, scene_id: int, frame_idx: int, ts: float, img_path: st
     return cur.lastrowid
 
 
-def db_insert_entities(conn, scene_id: int, introduced: List[Dict[str, Any]], removed: List[Dict[str, Any]], moved: List[Dict[str, Any]]):
+def db_insert_entities(conn, scene_id: int, frame_id: int, introduced: List[Dict[str, Any]], removed: List[Dict[str, Any]], moved: List[Dict[str, Any]]):
     cur = conn.cursor()
     for e in introduced:
         cur.execute(
@@ -433,7 +431,7 @@ def db_insert_entities(conn, scene_id: int, introduced: List[Dict[str, Any]], re
     for m in moved:
         cur.execute(
             "INSERT INTO events (scene_id, frame_id, type, description, payload) VALUES (?,?,?,?,?)",
-            (scene_id, None, "moved", f"{m.get('name','')} moved", json.dumps(m))
+            (scene_id, frame_id, "moved", f"{m.get('name','')} moved", json.dumps(m))
         )
     conn.commit()
 
@@ -521,7 +519,8 @@ def analyze_youtube(url: str):
 
                 # 2) Tracker
                 if prev_state.prev_scanner is not None:
-                    tracker = run_agent(vlm, img_path, SYSTEM_COMMON, TRACKER_PROMPT)
+                    previous = "\nPrevious frame's SCANNER report:\n" + json.dumps(prev_state.prev_scanner, ensure_ascii=False)
+                    tracker = run_agent(vlm, img_path, SYSTEM_COMMON, TRACKER_PROMPT + previous)
                 else:
                     tracker = {
                         "intro_objects": scanner.get("objects", []),
@@ -541,7 +540,7 @@ def analyze_youtube(url: str):
 
             # Persist to DB
             frame_id = db_insert_frame(conn, scene_id, frame_idx, ts, str(img_path), scanner, tracker, qa)
-            db_insert_entities(conn, scene_id, tracker.get("intro_objects", []), tracker.get("removed_objects", []), tracker.get("moved_objects", []))
+            db_insert_entities(conn, scene_id, frame_id, tracker.get("intro_objects", []), tracker.get("removed_objects", []), tracker.get("moved_objects", []))
             db_insert_qa(conn, scene_id, frame_id, qa)
             db_insert_global_events(conn, scene_id, frame_id, tracker.get("global_events", []))
 

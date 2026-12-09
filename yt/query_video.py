@@ -23,11 +23,13 @@ def query_objects_by_name(name: str, limit: int = 10) -> List[Dict]:
     FROM frames f
     WHERE f.scanner_json LIKE ?
     ORDER BY f.timestamp_s
-    LIMIT ?
-    """, (f'%{name}%', limit))
+    """, (f'%{name}%',))
     
+    # The LIKE above also matches the name in summaries, so filter here and limit after
     results = []
     for row in cur.fetchall():
+        if len(results) >= limit:
+            break
         scanner = json.loads(row['scanner_json'])
         objects = [obj for obj in scanner.get('objects', []) if name.lower() in obj.get('name', '').lower()]
         if not objects:
@@ -54,13 +56,16 @@ def query_text_content(text: str, limit: int = 10) -> List[Dict]:
     FROM frames f
     WHERE f.scanner_json LIKE ?
     ORDER BY f.timestamp_s
-    LIMIT ?
-    """, (f'%{text}%', limit))
+    """, (f'%{text}%',))
     
     results = []
     for row in cur.fetchall():
+        if len(results) >= limit:
+            break
         scanner = json.loads(row['scanner_json'])
         text_spotted = [t for t in scanner.get('text_spotted', []) if text.lower() in t.get('content', '').lower()]
+        if not text_spotted:
+            continue
         results.append({
             'frame_id': row['frame_id'],
             'scene_id': row['scene_id'],
@@ -83,7 +88,7 @@ def query_events_by_type(event_type: str, limit: int = 10) -> List[Dict]:
     FROM events e
     LEFT JOIN frames f ON e.frame_id = f.frame_id
     WHERE e.type LIKE ?
-    ORDER BY f.timestamp_s
+    ORDER BY f.timestamp_s IS NULL, f.timestamp_s
     LIMIT ?
     """, (f'%{event_type}%', limit))
     

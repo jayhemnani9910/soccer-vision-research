@@ -21,6 +21,14 @@ All notable changes to this project are documented here. The format is based on 
 - `.gitignore` covers every `.env*` file except `.env.example`.
 - `yt/requirements.txt` uses `opencv-python-headless`, so the tool imports on servers without libGL.
 
+### Fixed
+
+- `yt/query_video.py`: object and text queries filter before the limit, and the text query no longer lists frames with no matching text.
+- `yt/`: the tracker gets the previous frame's scanner report, moved events keep their frame, scene cuts keep their reason, an empty OpenAI reply no longer crashes the run.
+- Package: single-image `identify_players` no longer raises TypeError, `switch_model_config('sam2', ...)` works, and `analyze_scene` no longer counts inferences twice.
+- README test counts (96 pass, 1 skipped).
+
 ### Removed
 
+- `package/package.zip`, a stray copy of the package, and an editor todo file.
 - Unused `requests` import in `yt/analyze_youtube_vlm.py`, which `yt/requirements.txt` did not install.

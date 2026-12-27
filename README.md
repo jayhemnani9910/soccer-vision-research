@@ -30,7 +30,7 @@ The folder then holds:
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
 
-You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. On a laptop with an RTX 3070, a 4 minute video took about 12 minutes.
+You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. On a laptop with an RTX 3070, a 4 minute video took about 14 minutes.
 
 ## What to expect
 

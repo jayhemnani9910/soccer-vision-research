@@ -1,6 +1,7 @@
 """People and ball in every frame, with a ready-made football detector."""
 
 from dataclasses import dataclass
+from itertools import islice
 
 import numpy as np
 
@@ -14,6 +15,7 @@ PEOPLE_MIN = 0.1  # the tracker uses weak boxes to keep a track alive, never to 
 PEOPLE_SURE = 0.3  # these help to tell the ball from everything else
 BALL_MIN = 0.05  # the ball path decides which weak candidates are real
 LOOKS = 40  # pictures to look at before deciding on the colour of the ball
+BALL_SURE = 0.1  # mean best score below which a repainted ball is only noise
 YELLOW = 1.5  # repainted, a yellow ball scored 2.7 to 9 times as high; white ones 0.7 to 1.2 times
 ROLES = ("player", "goalkeeper", "referee")
 
@@ -28,7 +30,7 @@ class FrameBoxes:
 
 
 class Detector:
-    def __init__(self, device: str):
+    def __init__(self, device: str, without: tuple[str, ...] = ()):
         from ultralytics import YOLO
 
         from .finder import BallFinder
@@ -36,7 +38,7 @@ class Detector:
         self.model = YOLO(fetch("detector"))
         self.device = device
         self.repaint = False
-        self.finder = BallFinder(device)
+        self.finder = BallFinder(device, without)
         names = {i: n.lower() for i, n in self.model.names.items()}
         self.role_of = {i: ROLES.index(n) for i, n in names.items() if n in ROLES}
         self.ball_class = next(i for i, n in names.items() if n == "ball")
@@ -86,12 +88,13 @@ def yellow_to_white(image: np.ndarray) -> np.ndarray:
 
 def find_ball_colour(clip: Clip, detector: Detector) -> None:
     """The detector only learned white balls. Repaint every picture if that shows the ball much better."""
-    score = {}
-    images = list(samples(clip, LOOKS))
-    for detector.repaint in (False, True):
-        found = [f for i in range(0, len(images), BATCH) for f in detector.look(images[i : i + BATCH])]
-        score[detector.repaint] = sum(f.ball[:, 2].max(initial=0) for f in found)
-    detector.repaint = bool(score[True] > YELLOW * score[False])
+    score, looks = {False: 0.0, True: 0.0}, 0
+    images = samples(clip, LOOKS)
+    while group := list(islice(images, BATCH)):
+        looks += len(group)
+        for detector.repaint in (False, True):
+            score[detector.repaint] += sum(f.ball[:, 2].max(initial=0) for f in detector.look(group))
+    detector.repaint = bool(score[True] > max(YELLOW * score[False], BALL_SURE * looks))
     if detector.repaint:
         print("  yellow ball: looking for it on repainted pictures", flush=True)
 

@@ -18,20 +18,25 @@ MEAN, SPREAD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 GREY = (640, 360)  # enough to see how the camera moves
 
 
+MODELS = ("small-ball", "ball-heatmap")
+
+
 class BallFinder:
-    def __init__(self, device: str):
+    def __init__(self, device: str, without: tuple[str, ...] = ()):
+        """`without` names the models that could not be downloaded. The others then have to do."""
         from ultralytics import YOLO
 
         self.device = device
-        self.small = YOLO(fetch("small-ball"))
-        self.net = BallNet()
-        state = torch.load(fetch("ball-heatmap"), map_location="cpu", weights_only=True)["model_state_dict"]
-        self.net.load_state_dict({k.removeprefix("module."): v for k, v in state.items()})
-        self.net.to(device, memory_format=torch.channels_last).eval()
-        self.half = device != "cpu"
-        if self.half:
-            self.net.half()
         self.last = None
+        self.small = None if "small-ball" in without else YOLO(fetch("small-ball"))
+        self.net = None if "ball-heatmap" in without else self._load_net()
+
+    def _load_net(self) -> BallNet:
+        net = BallNet()
+        state = torch.load(fetch("ball-heatmap"), map_location="cpu", weights_only=True)["model_state_dict"]
+        net.load_state_dict({k.removeprefix("module."): v for k, v in state.items()})
+        net.to(self.device, memory_format=torch.channels_last).eval()
+        return net if self.device == "cpu" else net.half()
 
     def __call__(self, images: list[np.ndarray], balls: list[np.ndarray], people: list[np.ndarray]) -> list[Seen]:
         """`images` are up to three frames in a row, `balls` and `people` what the detector found in them."""
@@ -40,7 +45,9 @@ class BallFinder:
         size = np.diag([width / GREY[0], height / GREY[1], 1])
         moves = [size @ _motion(a, b) @ np.linalg.inv(size) for a, b in zip([self.last, *grey], grey)]
         self.last = grey[-1]
-        small, heat = self._small(images), self._heat(images, moves)
+        nothing = [np.zeros((0, 3))] * len(images)
+        small = self._small(images) if self.small else nothing
+        heat = self._heat(images, moves) if self.net else nothing
         return [
             Seen(merge([ball, s, h], width / 1920), box, move) for ball, s, h, box, move in zip(balls, small, heat, people, moves)
         ]
@@ -67,7 +74,7 @@ class BallFinder:
             place = np.array([[w / NET_SIZE[0], 0, left], [0, h / NET_SIZE[1], top], [0, 0, 1]])
             parts.append(F.grid_sample(x, self._grid([m @ place for m in over], width, height), align_corners=False).flatten(0, 1))
         parts = torch.stack(parts).to(memory_format=torch.channels_last)
-        heat = self.net(parts.half() if self.half else parts).float().sigmoid()
+        heat = self.net(parts if self.device == "cpu" else parts.half()).float().sigmoid()
         tile, frame, row, column = ((heat == F.max_pool2d(heat, 7, 1, 3)) & (heat > HEAT_MIN)).nonzero(as_tuple=True)
         score = heat[tile, frame, row, column].cpu().numpy()
         tile, frame, row, column = (t.cpu().numpy() for t in (tile, frame, row, column))

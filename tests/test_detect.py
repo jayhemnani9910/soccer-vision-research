@@ -14,7 +14,7 @@ def test_only_yellow_changes():
     assert before[0, 1, 0] == 20
 
 
-@pytest.mark.parametrize("plain, repainted, expected", [(0.05, 0.44, True), (0.48, 0.56, False), (0, 0, False), (0, 0.4, True)])
+@pytest.mark.parametrize("plain, repainted, expected", [(0.05, 0.44, True), (0.48, 0.56, False), (0, 0, False), (0, 0.4, True), (0, 0.02, False)])
 def test_repaints_only_for_a_yellow_ball(video, plain, repainted, expected):
     class Fake:
         repaint = False

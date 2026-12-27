@@ -125,7 +125,10 @@ def score(folder: Path, result: Path) -> dict:
     hits = sum(np.hypot(shown[n][0] - ball[n][0], shown[n][1] - ball[n][1]) <= limit for n in both)
     shots = [row[0] for row in db.execute("SELECT time FROM events WHERE event = 'shot'")]
     kicks = db.execute(f"SELECT time, team FROM events WHERE event IN ({', '.join('?' * len(PASSES))})", PASSES).fetchall()
-    passes = [(team, [k for k in kicks if abs(k[0] - t) <= PASS_S]) for t, team in labelled_passes(people, ball)]
+    passes = labelled_passes(people, ball)
+    apart = np.abs(np.subtract.outer([t for t, _ in passes], [t for t, _ in kicks])).reshape(len(passes), len(kicks))
+    # one reported kick can only be one of the passes
+    matched = [(i, j) for i, j in zip(*linear_sum_assignment(np.minimum(apart, 9 * PASS_S))) if apart[i, j] <= PASS_S]
     return {
         "people_recall": share(len(pairs), sum(map(len, people.values()))),
         "people_precision": share(len(pairs), sum(map(len, found.values()))),
@@ -145,8 +148,8 @@ def score(folder: Path, result: Path) -> dict:
         "metres_p90": np.percentile(error, 90) if len(error) else None,
         "over_5_metres_off": share(int((error > 5).sum()), len(error)),
         "passes": len(passes),
-        "passes_found": sum(bool(near) for _, near in passes),
-        "passes_with_right_team": sum(any(name[k[1]] == team for k in near) for team, near in passes),
+        "passes_found": len(matched),
+        "passes_with_right_team": sum(name[kicks[j][1]] == passes[i][1] for i, j in matched),
         "passes_reported": len(kicks),
         "action": action,
         "action_s": action_s,

@@ -46,24 +46,30 @@ The long one used at most 3.3 GB of memory and 3.2 GB of disk, nearly all of it 
 
 Use footage from one main camera high beside the pitch, as on TV. Then:
 
-These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them and only checked on the other 9, so trust the middle column most.
+These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect a little less on your video.
 
-| | All 28 clips | The 9 only checked | `--quick`, all 28 |
-|---|---|---|---|
-| People found | 93% | 93% | 92% |
-| Boxes that are really a person | 95% | 95% | 96% |
-| Right role (player, goalkeeper, referee) | 98% | 98% | 98% |
-| Right team | 97% | 97% | 96% |
-| Following a person (HOTA, 0 to 1) | 0.62 | 0.60 | 0.61 |
-| Ball found | 74% | 63% | 65% |
-| Ball in the right spot when shown | 88% | 83% | 87% |
-| People given a place on the pitch | 98% | 100% | 98% |
-| Error of that place, middle value | 0.6 m | 0.6 m | 0.6 m |
-| Labelled passes found | 51 of 60 | 12 of 14 | 49 of 60 |
+| | Normal | `--quick` |
+|---|---|---|
+| People found | 93% | 92% |
+| Boxes that are really a person | 95% | 96% |
+| Right role (player, goalkeeper, referee) | 99% | 98% |
+| Right team | 97% | 97% |
+| Right team, goalkeepers only | 84% | 75% |
+| Following a person (HOTA, 0 to 1) | 0.62 | 0.61 |
+| Ball found | 74% | 65% |
+| Ball in the right spot when shown | 88% | 87% |
+| People given a place on the pitch | 98% | 98% |
+| Error of that place, middle value | 0.6 m | 0.6 m |
+| Passes reported at the right moment | 51 of 60 | 49 of 60 |
+| ... and for the right team | 37 of 60 | 35 of 60 |
 
-Clips differ a lot: the ball was found in 39% to 97% of its frames. It also reports passes that are not in the labels: 140 in all, for the 60 labelled ones. Measure it yourself with `evaluation/score.py`.
+- Clips differ a lot: the ball was found in 39% to 97% of its frames.
+- The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 140 for these 60.
+- Frames where the ball is shown but has no label (434 of them) are not counted.
 
-Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were right, while 312 were played.
+Measure it yourself with `evaluation/score.py`.
+
+Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were at a moment tagged by hand, while 312 were played. `--quick` did as well there. In low sun, white shirts seen from their shaded side are sometimes put in the darker team; `show` warns when a team often has more than 11 people.
 
 What it does not do:
 
@@ -71,7 +77,9 @@ What it does not do:
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
 - Close-ups and replays are not recognised as such. Events are left out when few people are in view.
 - Worn or faint pitch lines mean no pitch positions. `show` says how many frames were placed.
-- "Nearest to the ball" is not the official possession figure.
+- Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
+- One video at a time: no playlists, no live streams.
+- "At the ball" is not the official possession figure.
 
 ## How it works
 

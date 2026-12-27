@@ -3,7 +3,7 @@ import pytest
 from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
 
 from soccer_vision.ground import Fit, fill_between, steady, to_pitch
-from soccer_vision.match import assemble, frames_at_ball
+from soccer_vision.match import assemble, crowded_share, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, REFEREE, judge_shirts, split_by_shirt, team_colours
@@ -256,3 +256,17 @@ def test_a_blue_shirt_near_the_camera_is_no_referee():
     shirts = people(person(0, 0, 0, colours[0]), person(1, 5, 0, near), person(2, 10, 0, other_hue), person(3, 15, 0, black))
     odd, _ = judge_shirts(shirts, colours)
     assert odd.tolist() == [False, False, True, True]
+
+
+def test_a_referee_is_not_the_second_team():
+    """Eight people in red and a referee the detector calls a player: that is one team, so no teams are named."""
+    reds = [person(i, 3 * i - 20, 0, RED) for i in range(8)]
+    assert team_colours(people(*reds, person(9, 20, 10, BLACK)), 25) is None
+    assert team_colours(people(*reds, *(person(10 + i, 3 * i, 10, BLACK) for i in range(4))), 25) is not None
+
+
+def test_too_many_people_in_a_team_are_noticed(clip, fits):
+    reds = [person(i, 3 * i - 40, 0, RED, frames=range(FRAMES if i < 11 else FRAMES // 4)) for i in range(13)]
+    whites = [person(20 + i, 3 * i - 30, 15, WHITE) for i in range(8)]
+    match = assemble(clip, people(*reds, *whites), [], {}, fits, [])
+    assert crowded_share(match) == pytest.approx(0.25, abs=0.02)

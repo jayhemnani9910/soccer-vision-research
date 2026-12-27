@@ -117,3 +117,22 @@ def test_ahead_keeps_order_passes_errors_and_can_be_left():
 def test_bad_link_is_a_plain_message(tmp_path):
     with pytest.raises(ValueError, match="Cannot download"):
         download("http://127.0.0.1:9/match.mp4", tmp_path)
+
+
+@pytest.mark.parametrize("info, message", [
+    ({"_type": "playlist", "entries": iter(())}, "not one video"),
+    ({"_type": "url", "url": "list"}, "not one video"),
+    ({"is_live": True}, "live stream"),
+    (None, "not one video"),
+])
+def test_only_a_single_finished_video_is_downloaded(tmp_path, monkeypatch, info, message):
+    import yt_dlp
+
+    class Fake(yt_dlp.YoutubeDL):
+        def extract_info(self, url, download=True, **more):
+            assert not download, "this would fetch the whole list"
+            return {"_type": "playlist"} if url == "list" else info
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
+    with pytest.raises(ValueError, match=message):
+        download("https://example.org/x", tmp_path)

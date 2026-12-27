@@ -8,11 +8,12 @@ from .track import People, rows_by
 
 PLAYER, GOALKEEPER, REFEREE = range(3)
 MIN_PIECE_S = 0.4  # a shorter run of the other colour is noise, not another person
-LIGHTNESS = 0.5  # shadows change lightness more than colour
+LIGHTNESS = 0.4  # shadows change lightness more than colour
 ODD_SHIRT = 0.45  # further from both teams than this share of the gap between them: not a team shirt
 OWN_SHIRT = 0.25  # this close to a team's colour it is that team's shirt
 CLOSE_TEAMS = 50  # teams closer than this do not make the two limits above any tighter
 APART = 25  # two teams are at least this different (measured: 45 and up); one team alone mostly splits at 11 to 26
+SMALL_TEAM = 0.2  # of all shirts seen (measured: 0.34 and up); one odd person among eight has 0.1
 MISTAKEN = 0.1  # the detector calls more than this share of a team's boxes referees: do not believe it there
 ASIDE = 0.25  # a crop with both teams in it falls between the two colours, not to the side of them
 BEYOND = 1 / 3  # a shirt can look more strongly coloured than its team's average, so that counts less
@@ -46,6 +47,8 @@ def team_colours(people: People, rate: float) -> np.ndarray | None:
     samples = [np.median(shirts[rows], axis=0) for rows in pieces]
     weights = [len(rows) for rows in pieces]
     fit = KMeans(2, n_init=10, random_state=0).fit(_scaled(np.array(samples)), sample_weight=weights)
+    if np.bincount(fit.labels_, weights=weights).min() < SMALL_TEAM * sum(weights):
+        return None  # one team, and a referee or keeper in another shirt
     centres = fit.cluster_centers_ / [LIGHTNESS, 1, 1]
     if np.linalg.norm(fit.cluster_centers_[0] - fit.cluster_centers_[1]) < APART:
         return None  # one kind of shirt, split by chance

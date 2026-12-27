@@ -100,6 +100,13 @@ def assemble(
     return match
 
 
+def crowded_share(match: Match) -> float:
+    """Share of frames in which more than 11 people are said to be in one team."""
+    team = match.team[match.people.track]
+    crowded = [np.unique(match.people.frame[team == t], return_counts=True) for t in (0, 1)]
+    return len(np.unique(np.concatenate([frames[count > 11] for frames, count in crowded]))) / len(match.clip.numbers)
+
+
 def locate(frame: np.ndarray, pixels: np.ndarray, cameras: dict[int, np.ndarray]) -> np.ndarray:
     place = np.full((len(frame), 2), np.nan)
     for n, rows in rows_by(frame).items():

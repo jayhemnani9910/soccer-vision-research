@@ -90,3 +90,11 @@ def test_annotated_video_has_every_frame(video, squad, fits, tmp_path):
 @pytest.mark.parametrize("seconds, shown", [(0, "00:00.0"), (59.94, "00:59.9"), (59.96, "01:00.0"), (3599.97, "60:00.0")])
 def test_clock(seconds, shown):
     assert cli.clock(seconds) == shown
+
+
+@pytest.mark.parametrize("content", [b"", b"no database", b"SQLite format 3\x00 and then cut off"])
+def test_damaged_results_give_a_message(tmp_path, capsys, content):
+    (tmp_path / "match.db").write_bytes(content)
+    for command in ("show", "events", "export"):
+        assert cli.main([command, str(tmp_path)]) == 1
+        assert "could not be read" in capsys.readouterr().err

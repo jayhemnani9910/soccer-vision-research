@@ -176,6 +176,14 @@ def download(url: str, folder: Path) -> Path:
     }
     with yt_dlp.YoutubeDL(options) as ydl:
         try:
+            # look before fetching: a list would be fetched whole, and a live stream never ends
+            info = ydl.extract_info(url, download=False, process=False)
+            while info and info.get("_type") in ("url", "url_transparent"):
+                info = ydl.extract_info(info["url"], download=False, process=False)
+            if not info or info.get("_type", "video") != "video":
+                raise ValueError(f"{url} is not one video: give the link of a single video")
+            if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
+                raise ValueError(f"{url} is a live stream: wait until it has ended")
             info = ydl.extract_info(url, download=True)
         except yt_dlp.utils.DownloadError as e:
             raise ValueError(f"Cannot download {url}: {e}") from None

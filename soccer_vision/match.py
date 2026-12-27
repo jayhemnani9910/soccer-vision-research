@@ -8,7 +8,7 @@ import numpy as np
 from .ball import BallPath, ball_path, without_lamps
 from .ground import LENGTH, WIDTH, Fit, fill_between, to_pitch
 from .rejoin import rejoin
-from .teams import GOALKEEPER, PLAYER, REFEREE, odd_shirts, settle_roles, shown_colours, split_by_shirt, team_colours
+from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours, split_by_shirt, taken_for_referees, team_colours
 from .track import People, rows_by
 from .video import Clip
 
@@ -80,7 +80,8 @@ def assemble(
         team = np.full(len(role), -1)
     place = locate(people.frame, people.feet, cameras)
     if colours is not None:
-        odd = odd_shirts(people, colours)
+        odd, own = judge_shirts(people, colours)
+        role = np.where(own & taken_for_referees(people, team, own)[team], PLAYER, role)
         role, team = _odd_roles(people, place, role, odd, clip.rate), np.where(odd, -1, team)
     people, place, role, team = _join(people, place, role, team, clip, cuts)
     if colours is not None:

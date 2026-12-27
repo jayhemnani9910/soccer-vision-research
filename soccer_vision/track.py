@@ -21,7 +21,7 @@ class People:
     box: np.ndarray  # x1 y1 x2 y2
     score: np.ndarray
     role: np.ndarray  # index into detect.ROLES
-    shirt: np.ndarray  # median Lab colour, nan when the crop is too small
+    shirt: np.ndarray  # median Lab colour as if all stood in the same light, nan when the crop is too small
 
     def __len__(self) -> int:
         return len(self.frame)
@@ -67,12 +67,39 @@ def shirt_colour(image: np.ndarray, box: np.ndarray) -> np.ndarray:
     return np.median(lab[shirt] if shirt.mean() > 0.25 else lab, axis=0)
 
 
+def grass_light(image: np.ndarray, box: np.ndarray) -> float:
+    """How bright the grass at someone's feet is (0 to 255), nan when there is too little of it."""
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    crop = image[max(0, int(y2 - 0.15 * h)) : int(y2 + 0.15 * h) + 1, max(0, int(x1 - w)) : int(x2 + w) + 1]
+    if crop.shape[0] * crop.shape[1] < SHIRT_MIN_PIXELS:
+        return np.nan
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    grass = (hsv[:, 0] > 25) & (hsv[:, 0] < 95) & (hsv[:, 1] > 40)
+    return np.median(hsv[grass, 2]) if grass.mean() > 0.3 else np.nan
+
+
+def even_light(shirts: np.ndarray, grass: np.ndarray) -> np.ndarray:
+    """The shirts as they would look on sunlit grass. In the shade a white shirt is as dark as a black one."""
+    known = ~np.isnan(shirts[:, 0])
+    if not known.any() or np.isnan(grass).all():
+        return shirts
+    sunlit = np.nanpercentile(grass, 80)
+    gain = np.where(np.isnan(grass), 1, sunlit / np.maximum(grass, 1))[known]
+    lab = (shirts[known] - [0, 128, 128]) / [2.55, 1, 1]
+    colour = cv2.cvtColor(lab[None].astype(np.float32), cv2.COLOR_LAB2RGB) * gain[None, :, None].astype(np.float32)
+    even = shirts.copy()
+    even[known] = cv2.cvtColor(np.minimum(colour, 1), cv2.COLOR_RGB2LAB)[0] * [2.55, 1, 1] + [0, 128, 128]
+    return even
+
+
 class Tracker:
     """Tracks people one frame at a time and remembers every box."""
 
     def __init__(self, rate: float):
         self.rate = rate
         self.blocks = []  # one tuple of arrays per frame
+        self.grass = []
         self.cuts = []
         self.is_cut = CutFinder()
         self.first_id = 0  # ids start again after a cut, so they are shifted
@@ -110,10 +137,13 @@ class Tracker:
         track = self.first_id + people.tracker_id[keep]
         self.next_id = max(self.next_id, track.max() + 1)
         shirts = np.array([shirt_colour(image, b) for b in box], np.float32)
+        self.grass += [grass_light(image, b) for b in box]
         self.blocks.append((np.full(len(box), n), track, box, people.confidence[keep], people.class_id[keep], shirts))
 
     def people(self) -> People:
         if not self.blocks:
             none = np.zeros(0, int)
             return People(none, none, np.zeros((0, 4)), np.zeros(0), none, np.zeros((0, 3)))
-        return People(*(np.concatenate(column) for column in zip(*self.blocks)))
+        people = People(*(np.concatenate(column) for column in zip(*self.blocks)))
+        people.shirt = even_light(people.shirt, np.array(self.grass))
+        return people

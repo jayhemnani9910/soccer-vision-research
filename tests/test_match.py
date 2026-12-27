@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from conftest import FRAMES, MATRIX, RED, WHITE, people, person
+from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
 
 from soccer_vision.ground import Fit, fill_between, to_pitch
 from soccer_vision.match import assemble, frames_at_ball
@@ -133,6 +133,15 @@ def test_referee_passing_the_goal_stays_referee(clip, fits, squad):
     rows = squad.__class__(*(np.concatenate([getattr(rows, f), getattr(passing, f)]) for f in squad.__dataclass_fields__))
     match = assemble(clip, rows, [], {}, fits, [])
     assert match.role[number_at(match, -50, 1)] == REFEREE
+
+
+def test_yellow_players_called_referee_by_the_detector(clip, fits):
+    red = [person(i, -40 + 3 * i, 5 * i - 15, RED) for i in range(6)]
+    yellow = [person(10 + i, -25 + 3 * i, 5 * i - 12, YELLOW, role=REFEREE if i < 3 else 0) for i in range(6)]
+    match = assemble(clip, people(*red, *yellow, person(30, 0, 25, BLACK, role=REFEREE)), [], {}, fits, [])
+    assert match.role[number_at(match, -25, -12)] == 0
+    assert match.team[number_at(match, -25, -12)] == 1
+    assert match.role[number_at(match, 0, 25)] == REFEREE
 
 
 def test_track_that_jumps_to_an_opponent_is_split():

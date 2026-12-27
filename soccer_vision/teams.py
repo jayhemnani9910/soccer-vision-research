@@ -10,6 +10,8 @@ PLAYER, GOALKEEPER, REFEREE = range(3)
 MIN_PIECE_S = 0.4  # a shorter run of the other colour is noise, not another person
 LIGHTNESS = 0.5  # shadows change lightness more than colour
 ODD_SHIRT = 0.45  # further from both teams than this share of the gap between them: not a team shirt
+OWN_SHIRT = 0.25  # this close to a team's colour it is that team's shirt
+MISTAKEN = 0.1  # the detector calls more than this share of a team's boxes referees: do not believe it there
 ASIDE = 0.25  # a crop with both teams in it falls between the two colours, not to the side of them
 BEYOND = 1 / 3  # a shirt can look more strongly coloured than its team's average, so that counts less
 
@@ -80,11 +82,11 @@ def settle_roles(people: People) -> np.ndarray:
     return votes.argmax(axis=1)
 
 
-def odd_shirts(people: People, colours: np.ndarray) -> np.ndarray:
-    """True per track id for people who wear neither team's shirt. The detector often calls them players."""
+def judge_shirts(people: People, colours: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per track id: clearly in neither team's shirt, and clearly in one of them. Both can be False."""
     a, b = _scaled(colours)
     gap = np.linalg.norm(b - a)
-    odd = np.zeros(people.track.max() + 1, bool)
+    odd, own = np.zeros((2, people.track.max() + 1), bool)
     for t, rows in rows_by(people.track).items():
         shirts = people.shirt[rows]
         shirts = shirts[~np.isnan(shirts[:, 0])]
@@ -96,7 +98,17 @@ def odd_shirts(people: People, colours: np.ndarray) -> np.ndarray:
         nearest = min(along, 1 - along)
         away = np.hypot(aside, nearest if nearest > 0 else nearest * BEYOND)
         odd[t] = aside > ASIDE and away > ODD_SHIRT
-    return odd
+        own[t] = away < OWN_SHIRT
+    return odd, own
+
+
+def taken_for_referees(people: People, team: np.ndarray, own: np.ndarray) -> np.ndarray:
+    """True for a team whose shirt the detector keeps mistaking for a referee's, as it does with yellow."""
+    mistaken = np.zeros(2, bool)
+    for t in (0, 1):
+        rows = own[people.track] & (team[people.track] == t)
+        mistaken[t] = rows.any() and (people.role[rows] == REFEREE).mean() > MISTAKEN
+    return mistaken
 
 
 def shown_colours(people: People, team: np.ndarray, colours: np.ndarray) -> np.ndarray:

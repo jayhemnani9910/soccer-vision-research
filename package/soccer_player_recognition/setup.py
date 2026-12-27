@@ -24,12 +24,11 @@ def read_readme():
 setup(
     name="soccer-player-recognition",
     version=read_version(),
-    author="AI Development Team",
-    author_email="ai@example.com",
+    author="Jay Hemnani",
     description="Advanced soccer player recognition and tracking system using computer vision and deep learning",
     long_description=read_readme(),
     long_description_content_type="text/markdown",
-    url="https://github.com/example/soccer-player-recognition",
+    url="https://github.com/jayhemnani9910/soccer-vision-research",
     packages=find_packages(),
     classifiers=[
         "Development Status :: 4 - Beta",
@@ -113,8 +112,7 @@ setup(
         "pytorch",
     ],
     project_urls={
-        "Bug Reports": "https://github.com/example/soccer-player-recognition/issues",
-        "Source": "https://github.com/example/soccer-player-recognition",
-        "Documentation": "https://soccer-player-recognition.readthedocs.io/",
+        "Bug Reports": "https://github.com/jayhemnani9910/soccer-vision-research/issues",
+        "Source": "https://github.com/jayhemnani9910/soccer-vision-research",
     },
 )

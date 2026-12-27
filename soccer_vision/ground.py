@@ -13,7 +13,8 @@ from .video import Clip
 
 LENGTH, WIDTH = 105.0, 68.0  # the camera fit assumes a pitch of this size
 MAX_JUMP = 30.0  # metres; a match camera turns but stays where it is, so a fit that moves it is wrong
-MAX_GAP_S = 1.3  # never interpolate over a longer hole than this
+MAX_GAP_S = 6.0  # a hole between two fits up to this long is filled in
+MAX_CARRY_S = 2.0  # with a fit on one side only, it is trusted this long
 
 
 @dataclass
@@ -37,18 +38,36 @@ def steady(fits: dict[int, Fit], cuts: list[int]) -> dict[int, Fit]:
     return kept
 
 
-def fill_between(fits: dict[int, Fit], clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:
-    """A matrix for every frame that lies close to good fits in the same shot."""
-    full = {n: f.matrix for n, f in fits.items()}
-    known = sorted(fits)
-    for a, b in zip(known, known[1:]):
-        if (b - a) / clip.fps > MAX_GAP_S or bisect.bisect_right(cuts, a) != bisect.bisect_right(cuts, b):
-            continue
-        for n in range(a + clip.step, b, clip.step):
-            t = (n - a) / (b - a)
-            # the matrices are in metres and pixels, so a slow camera move is close to linear
-            full[n] = (1 - t) * fits[a].matrix + t * fits[b].matrix
+def fill_between(fits: dict[int, Fit], clip: Clip, cuts: list[int], moves: dict[int, np.ndarray]) -> dict[int, np.ndarray]:
+    """A matrix for every frame that lies close to good fits in the same shot.
+
+    `moves` takes a pixel of the frame before to this one, so a fit can be carried from frame to frame.
+    """
+    before, after = _carry(fits, clip.numbers, cuts, moves), _carry(fits, clip.numbers[::-1], cuts, moves)
+    full = {}
+    for n in clip.numbers:
+        (a, first), (b, last) = before.get(n, (np.inf, None)), after.get(n, (np.inf, None))
+        if min(a, b) == 0:
+            full[n] = fits[n].matrix
+        elif (a + b) / clip.rate <= MAX_GAP_S:
+            full[n] = (b * first + a * last) / (a + b)
+        elif min(a, b) / clip.rate <= MAX_CARRY_S:
+            full[n] = first if a < b else last
     return full
+
+
+def _carry(fits: dict[int, Fit], frames: range, cuts: list[int], moves: dict[int, np.ndarray]) -> dict:
+    """For each frame, how many frames ago the last fit was, and what became of it since."""
+    carried, cuts, still = {}, set(cuts), np.eye(3)
+    for n in frames:
+        last = n - frames.step
+        if n in fits:
+            carried[n] = 0, fits[n].matrix
+        elif last in carried and max(n, last) not in cuts:
+            ago, matrix = carried[last]
+            matrix = moves.get(n, still) @ matrix if frames.step > 0 else np.linalg.inv(moves.get(last, still)) @ matrix
+            carried[n] = ago + 1, matrix
+    return carried
 
 
 def to_pitch(matrix: np.ndarray, pixels: np.ndarray) -> np.ndarray:

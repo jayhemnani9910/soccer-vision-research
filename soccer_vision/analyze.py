@@ -136,6 +136,7 @@ def analyze(
     frames = len(clip.numbers) if device != "cpu" else 0
     people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
+    moves = {n: seen.motion for n, seen in balls.items()}
     balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width))
     fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_REST)))
     try:
@@ -145,7 +146,7 @@ def analyze(
         hits = []
         notes.append(f"No events: {e}")
         print(notes[-1])
-    match = assemble(clip, people, cuts, balls, fits, hits)
+    match = assemble(clip, people, cuts, balls, fits, hits, moves)
     if match.colours is None:
         notes.append("No teams: too few players were seen")
     if not fits:

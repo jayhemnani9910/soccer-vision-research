@@ -70,8 +70,9 @@ def assemble(
     candidates: dict[int, np.ndarray],
     fits: dict[int, Fit],
     hits: "list[Hit]",
+    moves: dict[int, np.ndarray] = {},
 ) -> Match:
-    cameras = fill_between(steady(fits, cuts), clip, cuts)
+    cameras = fill_between(steady(fits, cuts), clip, cuts, moves)
     ball = ball_path(candidates, clip.width, clip.fps, clip.step, cuts)
     colours = team_colours(people, clip.fps)
     if len(people) and colours is not None:

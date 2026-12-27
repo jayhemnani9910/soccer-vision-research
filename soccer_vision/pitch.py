@@ -19,7 +19,7 @@ from .vendor.pnlcalib.hrnet import HighResolutionNet
 from .video import Clip, ahead, with_progress
 from .weights import fetch
 
-EVERY_S = 0.4  # seconds between fits; frames in between are interpolated
+EVERY_S = 0.8  # seconds between fits; in between, the last fit moves with the camera
 MAX_ERROR_PX = 8.0  # how far the fitted markings may be from the seen ones, on a 1920 wide frame
 BATCH = 4
 HEAT_SCALE = 2  # the heatmaps are half the size of the picture

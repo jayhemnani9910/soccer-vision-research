@@ -1,4 +1,6 @@
 import csv
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -24,7 +26,7 @@ def test_saved_numbers(result):
     db = open_result(result)
     info = read_info(db)
     assert info["frames"] == FRAMES
-    assert info["ball_share"] == {"A": 1, "B": 0}
+    assert info["frames_at_ball"] == {"A": FRAMES, "B": 0}
     assert db.execute("SELECT count(*) FROM positions").fetchone()[0] == 14 * FRAMES
     roles = dict(db.execute("SELECT role, count(*) FROM players GROUP BY role").fetchall())
     assert roles == {"player": 12, "goalkeeper": 1, "referee": 1}
@@ -38,6 +40,7 @@ def test_show_and_events(result, capsys):
     out = capsys.readouterr().out
     assert "1 pass" in out
     assert "a note" in out
+    assert "at the ball in 200 of 200 frames (100%)" in out
     assert cli.main(["events", str(result), "--type", "shot"]) == 0
     assert capsys.readouterr().out.startswith("00:06.0  shot")
     assert cli.main(["events", str(result), "--team", "B"]) == 0
@@ -57,6 +60,18 @@ def test_plain_errors(tmp_path, capsys):
     assert "run `soccer-vision analyze` first" in capsys.readouterr().err
     assert cli.main(["analyze", str(tmp_path / "no.mp4"), "-o", str(tmp_path / "out")]) == 1
     assert "No such file" in capsys.readouterr().err
+
+
+def test_never_writes_over_its_own_input(tmp_path, capsys):
+    (tmp_path / "annotated.mp4").write_bytes(b"x")
+    assert cli.main(["analyze", str(tmp_path / "annotated.mp4"), "-o", str(tmp_path)]) == 1
+    assert "would be overwritten" in capsys.readouterr().err
+    assert (tmp_path / "annotated.mp4").read_bytes() == b"x"
+
+
+def test_reading_a_result_does_not_load_torch():
+    code = "import sys, soccer_vision.cli as c; c.parser(); import soccer_vision.store; sys.exit('torch' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 
 def test_annotated_video_has_every_frame(video, squad, fits, tmp_path):

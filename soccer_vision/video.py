@@ -1,5 +1,6 @@
 """Reading video files, and fetching a link with yt-dlp."""
 
+import math
 import queue
 import threading
 import time
@@ -9,6 +10,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+
+END_SLACK_S = 1.0
+CLOCK_SLACK_S = 0.5
+REPAIR = "Repair it first: ffmpeg -i VIDEO -vf fps=25 repaired.mp4"
 
 
 @dataclass(frozen=True)
@@ -38,19 +43,33 @@ class Clip:
         try:
             if self.start:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, self.start)
+                if round(cap.get(cv2.CAP_PROP_POS_FRAMES)) != self.start:
+                    raise ValueError(f"Cannot jump to {self.start / self.fps:.1f} s in {self.path}. {REPAIR}")
+            clock = None
             for n in range(self.start, self.stop):
                 if not cap.grab():
+                    # the length in the file is often a few frames too long, but not this much
+                    if (self.stop - n) / self.fps > END_SLACK_S:
+                        raise ValueError(f"{self.path} cannot be read past {n / self.fps:.1f} s. {REPAIR}")
                     return
                 if (n - self.start) % (self.step * every) == 0:
+                    ahead_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000 - n / self.fps
+                    clock = ahead_s if clock is None else clock
+                    if abs(ahead_s - clock) > CLOCK_SLACK_S:
+                        raise ValueError(f"The frame rate of {self.path} changes along the way. {REPAIR}")
                     ok, frame = cap.retrieve()
                     if not ok:
-                        return
+                        raise ValueError(f"Frame {n} of {self.path} cannot be read. {REPAIR}")
                     yield n, frame
         finally:
             cap.release()
 
 
 def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = None) -> Clip:
+    if not (math.isfinite(start_s) and start_s >= 0):
+        raise ValueError("The start must be 0 or more seconds")
+    if duration_s is not None and not (math.isfinite(duration_s) and duration_s > 0):
+        raise ValueError("The duration must be more than 0 seconds")
     cap = cv2.VideoCapture(str(path))
     try:
         if not cap.isOpened():

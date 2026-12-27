@@ -41,11 +41,13 @@ def team_colours(people: People, rate: float) -> np.ndarray | None:
     weights = [len(rows) for rows in pieces]
     fit = KMeans(2, n_init=10, random_state=0).fit(_scaled(np.array(samples)), sample_weight=weights)
     centres = fit.cluster_centers_ / [LIGHTNESS, 1, 1]
+    if np.linalg.norm(_scaled(centres[0] - centres[1])) < 1:
+        return None
     return centres[np.argsort(centres[:, 0])]  # darker team first, so the order never depends on chance
 
 
 def split_by_shirt(people: People, colours: np.ndarray, rate: float) -> tuple[People, np.ndarray]:
-    """Cut each track where its shirt changes team. Returns the new people and a team (0, 1) per track id."""
+    """Cut each track where its shirt changes team. Returns the new people and a team (0, 1 or -1) per track id."""
     a, b = _scaled(colours)
     shirts = _scaled(people.shirt)
     # -1 is clearly team 0, +1 clearly team 1
@@ -55,6 +57,10 @@ def split_by_shirt(people: People, colours: np.ndarray, rate: float) -> tuple[Pe
     track = np.full(len(people), -1)
     teams = []
     for rows in rows_by(people.track).values():
+        if np.isnan(people.shirt[rows, 0]).all():
+            track[rows] = len(teams)
+            teams.append(-1)
+            continue
         side = uniform_filter1d(lean[rows], window, mode="nearest") > 0
         for start, stop in runs(side):
             if stop - start < window and stop - start < len(rows):

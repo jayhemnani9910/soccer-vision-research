@@ -1,16 +1,19 @@
 """Put the separate results together: who is who, where the ball is, and who did what."""
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .ball import BallPath, ball_path, without_lamps
-from .pitch import LENGTH, WIDTH, Fit, fill_between, to_pitch
+from .ground import LENGTH, WIDTH, Fit, fill_between, to_pitch
 from .rejoin import rejoin
-from .spot import Hit
 from .teams import GOALKEEPER, PLAYER, REFEREE, odd_shirts, settle_roles, shown_colours, split_by_shirt, team_colours
 from .track import People, rows_by
 from .video import Clip
+
+if TYPE_CHECKING:  # spot.py loads torch, which showing a saved result does not need
+    from .spot import Hit
 
 OUTSIDE = 4.0  # metres beyond the lines; people who stay further out are staff or crowd
 MIN_TRACK_S = 0.4  # shorter tracks are mostly false boxes
@@ -52,7 +55,7 @@ class Match:
     on_pitch: list[int]  # frames where the camera could be placed
     ball: BallPath
     ball_place: np.ndarray
-    holder: dict[int, int]  # frame number -> player number at the ball
+    holder: dict[int, tuple[int, int]]  # frame number -> (player number, team) at the ball, -1 when not known
     events: list[Event]
 
 
@@ -62,7 +65,7 @@ def assemble(
     cuts: list[int],
     candidates: dict[int, np.ndarray],
     fits: dict[int, Fit],
-    hits: list[Hit],
+    hits: "list[Hit]",
 ) -> Match:
     cameras = fill_between(fits, clip, cuts)
     ball = ball_path(without_lamps(candidates, people), clip.width, clip.fps, clip.step, cuts)
@@ -84,9 +87,8 @@ def assemble(
         colours = shown_colours(people, team, colours)
     team = _keeper_teams(people, place, role, team, clip.fps)
     match = Match(clip, cuts, people, place, role, team, colours, sorted(cameras), ball, locate(ball.frame, ball.xy, cameras), {}, [])
-    near = _near_ball(match)
-    match.holder = {n: who for n, (who, _) in near.items() if who >= 0}
-    match.events = _events(match, hits, near)
+    match.holder = _near_ball(match)
+    match.events = _events(match, hits)
     return match
 
 
@@ -114,7 +116,10 @@ def _odd_roles(people, place, role, odd, rate):
             continue
         near = np.median(from_goal[rows]) < KEEPER_ZONE
         share = closest[rows].mean() if near else 0
-        if share >= CLOSEST if odd[t] else share >= CLOSEST_ALIKE and len(rows) >= ALIKE_S * rate:
+        lasting = len(rows) >= ALIKE_S * rate
+        # the detector knows referees well, so it takes more to overrule that
+        sure = share >= CLOSEST and (lasting or role[t] != REFEREE) if odd[t] else share >= CLOSEST_ALIKE and lasting
+        if sure:
             role[t] = GOALKEEPER
         elif odd[t] and role[t] == PLAYER:
             role[t] = GOALKEEPER if near else REFEREE
@@ -177,13 +182,14 @@ def _near_ball(match: Match) -> dict[int, tuple[int, int]]:
     people, near = match.people, {}
     rows_at = rows_by(people.frame)
     playing = match.role[people.track] != REFEREE
+    feet = people.feet
     for n, xy in zip(match.ball.frame.tolist(), match.ball.xy):
         rows = rows_at.get(n, np.zeros(0, int))
         rows = rows[playing[rows]]
         if not len(rows):
             continue
         height = people.box[rows, 3] - people.box[rows, 1]
-        distance = np.linalg.norm(people.feet[rows] - xy, axis=1) / height
+        distance = np.linalg.norm(feet[rows] - xy, axis=1) / height
         order = distance.argsort()
         if distance[order[0]] > NEAR:
             continue
@@ -194,7 +200,7 @@ def _near_ball(match: Match) -> dict[int, tuple[int, int]]:
     return near
 
 
-def _events(match: Match, hits: list[Hit], near: dict[int, tuple[int, int]]) -> list[Event]:
+def _events(match: Match, hits: "list[Hit]") -> list[Event]:
     clip, events = match.clip, []
     crowd = np.bincount(match.people.frame, minlength=clip.stop) if len(match.people) else np.zeros(clip.stop, int)
     ball_at = dict(zip(match.ball.frame.tolist(), match.ball_place))
@@ -203,22 +209,22 @@ def _events(match: Match, hits: list[Hit], near: dict[int, tuple[int, int]]) -> 
         if hit.label not in SHOWN or hit.score < MIN_SCORE:
             continue
         n = clip.start + round((hit.time * clip.fps - clip.start) / clip.step) * clip.step
-        around = crowd[max(0, n - round(clip.fps / 2)) : n + round(clip.fps / 2) + 1]
-        if not len(around) or np.median(around[around > 0] if around.any() else around) < WIDE_PEOPLE:
+        half = round(clip.rate / 2) * clip.step
+        around = [crowd[m] for m in range(n - half, n + half + 1, clip.step) if clip.start <= m < clip.stop]
+        if not around or np.median(around) < WIDE_PEOPLE:
             continue
         if any(abs(n - c) < clip.fps for c in match.cuts) or any(abs(hit.time - t) < SAME_MOMENT_S for t in taken):
             continue
         taken.append(hit.time)
         # the last person at the ball up to that moment, looking back at most half a second
-        window = range(n + 2 * clip.step, n - round(clip.fps / 2), -clip.step)
-        player, team = next((near[m] for m in window if m in near), (-1, -1))
+        window = range(n, n - round(clip.fps / 2), -clip.step)
+        player, team = next((match.holder[m] for m in window if m in match.holder), (-1, -1))
         x, y = ball_at.get(n, (np.nan, np.nan))
         events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y)))
     return sorted(events, key=lambda e: e.time)
 
 
-def possession(match: Match) -> list[float] | None:
-    """Share of the time at the ball for team 0 and 1."""
-    teams = [match.team[p] for p in match.holder.values()]
-    counts = [teams.count(0), teams.count(1)]
-    return [c / sum(counts) for c in counts] if sum(counts) else None
+def frames_at_ball(match: Match) -> list[int]:
+    """In how many frames team 0 and team 1 were the ones at the ball."""
+    teams = [team for _, team in match.holder.values()]
+    return [teams.count(0), teams.count(1)]

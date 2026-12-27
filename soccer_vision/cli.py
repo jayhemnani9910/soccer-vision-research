@@ -13,12 +13,13 @@ def clock(seconds: float) -> str:
 def _analyze(args) -> None:
     from .analyze import analyze
     from .draw import draw
+    from .store import ANNOTATED
 
     out = Path(args.out)
     match, path = analyze(args.source, out, args.start, args.duration, args.device)
     if not args.no_video:
         print("drawing ...", flush=True)
-        draw(match, out / "annotated.mp4")
+        draw(match, out / ANNOTATED)
     print()
     _show(argparse.Namespace(result=path))
     print(f"\nSaved in {out}")
@@ -34,9 +35,11 @@ def _show(args) -> None:
     print(f"Part      {clock(info['from_s'])} to {clock(info['to_s'])}, {info['frames']} frames, {_count(db, 'cuts')} camera cuts")
     print(f"Ball      seen in {info['frames_with_ball'] / frames:.0%} of frames")
     print(f"Pitch     placed in {info['frames_with_pitch'] / frames:.0%} of frames")
+    at_ball = info["frames_at_ball"]
+    known = sum(at_ball.values())
     for team, colour in (info["shirts"] or {}).items():
         tracks = db.execute("SELECT count(*) FROM players WHERE team = ?", (team,)).fetchone()[0]
-        share = f", nearest to the ball {info['ball_share'][team]:.0%} of the time" if info["ball_share"] else ""
+        share = f", at the ball in {at_ball[team]} of {known} frames ({at_ball[team] / known:.0%})" if known else ""
         print(f"Team {team}    shirt {colour}, {tracks} tracks{share}")
     counts = db.execute("SELECT event, count(*) FROM events GROUP BY event ORDER BY 2 DESC").fetchall()
     print("Events    " + (", ".join(f"{n} {event}" for event, n in counts) or "none"))

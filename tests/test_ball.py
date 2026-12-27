@@ -33,6 +33,13 @@ def test_long_hole_and_cut_are_not_filled():
     assert len(ball.frame) == 55
 
 
+def test_jump_too_fast_for_a_ball_is_not_filled():
+    frames = {n: [(0, 500, 0.9)] for n in range(8)} | {n: [(1800, 500, 0.9)] for n in range(11, 30)}
+    ball = path(frames)
+    assert ball.seen.all()
+    assert not {8, 9, 10} & set(ball.frame.tolist())
+
+
 def test_no_ball():
     assert len(path({0: [], 1: []}).frame) == 0
     assert len(path({}).frame) == 0

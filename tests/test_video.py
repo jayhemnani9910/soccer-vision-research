@@ -1,3 +1,7 @@
+import dataclasses
+import shutil
+import subprocess
+
 import cv2
 import numpy as np
 import pytest
@@ -17,6 +21,30 @@ def test_duration_and_end_of_file(video):
     assert open_clip(video, 2, 99).stop == 75
     with pytest.raises(ValueError, match="3.0 s long"):
         open_clip(video, start_s=5)
+
+
+@pytest.mark.parametrize("part", [(-1, 2), (float("nan"), 2), (0, 0), (0, -1)])
+def test_impossible_parts(video, part):
+    with pytest.raises(ValueError, match="must be"):
+        open_clip(video, *part)
+
+
+def test_a_file_that_ends_early_is_an_error(video):
+    clip = dataclasses.replace(open_clip(video), stop=200)
+    with pytest.raises(ValueError, match="cannot be read past 3.0 s"):
+        list(clip.frames())
+    # a few frames short is normal
+    assert len(list(dataclasses.replace(clip, stop=80).frames())) == 75
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_changing_frame_rate_is_an_error(tmp_path):
+    path = tmp_path / "phone.mp4"
+    slow_then_fast = "setpts='if(lt(N,20),N/10,2+(N-20)/50)/TB'"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x64:r=25:d=6", "-vf", slow_then_fast]
+    subprocess.run([*command, "-fps_mode", "vfr", str(path)], check=True)
+    with pytest.raises(ValueError, match="frame rate .* changes"):
+        list(open_clip(path).frames())
 
 
 def test_fast_video_is_read_at_every_second_frame(tmp_path):

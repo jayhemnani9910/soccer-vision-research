@@ -1,5 +1,6 @@
 """The video again, with everything that was found drawn on it."""
 
+import bisect
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,7 +9,7 @@ import cv2
 import numpy as np
 
 from .match import Match
-from .pitch import LENGTH, WIDTH
+from .ground import LENGTH, WIDTH
 from .store import team_name
 from .teams import REFEREE
 from .track import rows_by
@@ -19,12 +20,18 @@ EVENT_S = 1.5  # how long an event stays on screen
 MAP_SCALE = 3  # pixels per metre on the small pitch
 
 
+def _has_x264() -> bool:
+    if not shutil.which("ffmpeg"):
+        return False
+    return "libx264" in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+
+
 class Writer:
     """Writes H.264 with ffmpeg when it is installed, and plain MPEG-4 otherwise."""
 
     def __init__(self, path: Path, width: int, height: int, fps: float):
         self.path, self.process, self.video = path, None, None
-        if shutil.which("ffmpeg"):
+        if _has_x264():
             command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}"]
             command += ["-r", f"{fps}", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264"]
             command += ["-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
@@ -79,7 +86,8 @@ def _empty_map() -> np.ndarray:
 def draw(match: Match, path: Path) -> None:
     clip, people = match.clip, match.people
     colours = team_colours(match)
-    rows_at = rows_by(people.frame)
+    rows_at, feet = rows_by(people.frame), people.feet
+    times = [e.time for e in match.events]
     ball_at = {n: i for i, n in enumerate(match.ball.frame.tolist())}
     empty = _empty_map()
     size = clip.width / 1920
@@ -104,7 +112,7 @@ def draw(match: Match, path: Path) -> None:
                 who = people.track[r]
                 team = match.team[who]
                 colour = YELLOW if match.role[who] == REFEREE else colours[team] if team >= 0 else GREY
-                x, y = people.feet[r].round().astype(int).tolist()
+                x, y = feet[r].round().astype(int).tolist()
                 width = int((people.box[r, 2] - people.box[r, 0]) * 0.7)
                 for shade, thick in ((BLACK, 5), (colour, 3)):
                     cv2.ellipse(image, (x, y), (width, width // 3), 0, -30, 210, shade, max(1, round(thick * size)), cv2.LINE_AA)
@@ -119,7 +127,8 @@ def draw(match: Match, path: Path) -> None:
                 if match.ball.seen[i]:
                     cv2.drawMarker(image, (x, y - round(28 * size)), YELLOW, cv2.MARKER_TRIANGLE_DOWN, round(16 * size), 3)
                 on_map |= dot(match.ball_place[i], YELLOW, 2)
-            recent = [e for e in match.events if 0 <= n / clip.fps - e.time < EVENT_S]
+            now = n / clip.fps
+            recent = match.events[bisect.bisect_right(times, now - EVENT_S) : bisect.bisect_right(times, now)]
             for k, e in enumerate(recent):
                 who = f" {team_name(e.team) or ''}{e.player if e.player >= 0 else ''}".rstrip()
                 _text(image, f"{e.label}{who}", (round(40 * size), round((70 + 50 * k) * size)), 1.3 * size, WHITE)

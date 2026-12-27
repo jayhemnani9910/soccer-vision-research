@@ -17,10 +17,11 @@ def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cut
     pieces = rows_by(people.track)
     known = []
     for t, rows in pieces.items():
+        first_seen, last_seen = int(people.frame[rows[0]]), int(people.frame[rows[-1]])
         rows = rows[~np.isnan(place[rows, 0])]
         if len(rows):
             first, last = np.median(place[rows[:ENDS]], axis=0), np.median(place[rows[-ENDS:]], axis=0)
-            known.append((int(people.frame[rows[0]]), t, first, int(people.frame[rows[-1]]), last))
+            known.append((first_seen, t, first, last_seen, last))
     known.sort(key=lambda piece: piece[0])
     starts = [piece[0] for piece in known]
     options = []

@@ -9,11 +9,12 @@ import cv2
 import numpy as np
 
 from .detect import ROLES
-from .match import Match, possession
+from .match import Match, frames_at_ball
 from .track import rows_by
 from .weights import WEIGHTS
 
 FILE = "match.db"
+ANNOTATED = "annotated.mp4"
 TABLES = """
 CREATE TABLE info (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE cuts (frame INTEGER, time REAL);
@@ -42,7 +43,6 @@ def _num(value: float, digits: int = 2) -> float | None:
 
 def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
     clip, people, ball, fps = match.clip, match.people, match.ball, match.clip.fps
-    share = possession(match)
     info = {
         "source": source,
         "video": clip.path,
@@ -54,10 +54,15 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
         "frames_with_pitch": len(match.on_pitch),
         "frames_with_ball": int(ball.seen.sum()),
         "shirts": None if match.colours is None else dict(zip("AB", map(shirt_hex, match.colours))),
-        "ball_share": None if share is None else dict(zip("AB", share)),
+        "frames_at_ball": dict(zip("AB", frames_at_ball(match))),
         "notes": notes,
         "models": {name: w.sha256 for name, w in WEIGHTS.items()},
     }
+
+    def holder(n: int) -> int | None:
+        player, _ = match.holder.get(n, (-1, -1))
+        return player if player >= 0 else None
+
     path = folder / FILE
     part = folder / (FILE + ".part")
     part.unlink(missing_ok=True)
@@ -74,16 +79,14 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
         db.executemany(
             "INSERT INTO positions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                (n, n / fps, who, *(round(v, 1) for v in box), round(score, 3), _num(x), _num(y))
-                for n, who, box, score, (x, y) in zip(
-                    people.frame.tolist(), people.track.tolist(), people.box.tolist(), people.score.tolist(), match.place
-                )
+                (int(n), n / fps, int(who), *(round(float(v), 1) for v in box), round(float(score), 3), _num(x), _num(y))
+                for n, who, box, score, (x, y) in zip(people.frame, people.track, people.box, people.score, match.place)
             ),
         )
         db.executemany(
             "INSERT INTO ball VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                (n, n / fps, round(px, 1), round(py, 1), int(seen), round(score, 3), _num(x), _num(y), match.holder.get(n))
+                (n, n / fps, round(px, 1), round(py, 1), int(seen), round(score, 3), _num(x), _num(y), holder(n))
                 for n, (px, py), seen, score, (x, y) in zip(
                     ball.frame.tolist(), ball.xy.tolist(), ball.seen, ball.score.tolist(), match.ball_place
                 )

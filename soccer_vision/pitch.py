@@ -1,15 +1,10 @@
-"""Where on the pitch things are: a camera fit from the pitch markings.
-
-Positions are metres from the centre spot: x runs along the pitch (-52.5 to 52.5, left goal to
-right goal as seen on screen), y across it (-34 is the far touchline, 34 the near one).
-"""
-
-from dataclasses import dataclass
+"""Fit a camera to the pitch markings with PnLCalib."""
 
 import cv2
 import numpy as np
 import torch
 
+from .ground import LENGTH, WIDTH, Fit
 from .vendor.pnlcalib.calib import FramebyFrameCalib
 from .vendor.pnlcalib.heatmap import (
     complete_keypoints,
@@ -21,9 +16,7 @@ from .vendor.pnlcalib.hrnet import HighResolutionNet
 from .video import Clip, ahead, with_progress
 from .weights import fetch
 
-LENGTH, WIDTH = 105.0, 68.0  # the fit assumes a pitch of this size
 EVERY_S = 0.4  # seconds between fits; frames in between are interpolated
-MAX_GAP_S = 1.3  # never interpolate over a longer hole than this
 MAX_ERROR_PX = 8.0  # how far the fitted markings may be from the seen ones, on a 1920 wide frame
 KEYPOINT_MIN, LINE_MIN = 0.3434, 0.7867  # PnLCalib's own thresholds
 
@@ -53,13 +46,6 @@ def _load(name: str, outputs: int, keypoints: bool, device: str) -> torch.nn.Mod
     net = HighResolutionNet(_config(outputs), keypoints=keypoints)
     net.load_state_dict(torch.load(fetch(name), map_location="cpu", weights_only=True))
     return net.to(device).eval()
-
-
-@dataclass
-class Fit:
-    matrix: np.ndarray  # 3x3, pitch metres to pixels
-    camera: np.ndarray  # where the camera stands, metres
-    error: float  # pixels between fitted and seen markings
 
 
 class PitchFinder:
@@ -108,26 +94,3 @@ def find_pitch(clip: Clip, finder: PitchFinder) -> dict[int, Fit]:
     every = max(1, round(EVERY_S * clip.rate))
     fits = {n: finder(image) for n, image in with_progress(ahead(clip.frames(every)), clip)}
     return {n: f for n, f in fits.items() if f is not None}
-
-
-def fill_between(fits: dict[int, Fit], clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:
-    """A matrix for every frame that lies close to good fits in the same shot."""
-    full = {n: f.matrix for n, f in fits.items()}
-    known = sorted(fits)
-    for a, b in zip(known, known[1:]):
-        if (b - a) / clip.fps > MAX_GAP_S or any(a < c <= b for c in cuts):
-            continue
-        for n in range(a + clip.step, b, clip.step):
-            t = (n - a) / (b - a)
-            # the matrices are in metres and pixels, so a slow camera move is close to linear
-            full[n] = (1 - t) * fits[a].matrix + t * fits[b].matrix
-    return full
-
-
-def to_pitch(matrix: np.ndarray, pixels: np.ndarray) -> np.ndarray:
-    """Pixels on the ground to pitch metres; nan for pixels above the horizon."""
-    points = np.column_stack([pixels, np.ones(len(pixels))]) @ np.linalg.inv(matrix).T
-    with np.errstate(divide="ignore", invalid="ignore"):
-        metres = points[:, :2] / points[:, 2:]
-    ahead = points[:, 2] > 0
-    return np.where(ahead[:, None], metres, np.nan)

@@ -62,6 +62,10 @@ WEIGHTS = {
 }
 
 
+class DownloadError(RuntimeError):
+    """A model file could not be fetched."""
+
+
 def cache_dir() -> Path:
     if custom := os.environ.get("SOCCER_VISION_CACHE"):
         return Path(custom)
@@ -79,7 +83,7 @@ def fetch(name: str) -> Path:
     path = cache_dir() / w.file
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_suffix(".part")
+        part = path.with_name(f"{path.name}.{os.getpid()}.part")
         print(f"Downloading {w.file} from {w.source}")
         try:
             request = urllib.request.Request(w.url, headers={"User-Agent": "soccer-vision"})
@@ -87,8 +91,12 @@ def fetch(name: str) -> Path:
                 while chunk := r.read(1 << 20):
                     f.write(chunk)
         except OSError as e:
-            raise RuntimeError(f"Could not download {w.file} ({e}). Get it from {w.source} and save it as {path}") from e
-        part.rename(path)
+            raise DownloadError(f"Could not download {w.file} ({e}). Get it from {w.source} and save it as {path}") from e
+        if _sha256(part) != w.sha256:
+            # a full or moved download page answers with a web page instead of the file
+            part.unlink()
+            raise DownloadError(f"{w.url} did not give the expected {w.file}. Get it from {w.source} and save it as {path}")
+        part.replace(path)
     # .pt files are pickles, so a file that is not the one that was checked is never loaded
     if _sha256(path) != w.sha256:
         raise RuntimeError(f"{path} is not the expected file (wrong sha256). Delete it and try again.")

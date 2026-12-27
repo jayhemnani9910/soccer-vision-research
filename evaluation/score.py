@@ -18,11 +18,12 @@ from scipy.optimize import linear_sum_assignment
 from trackers.eval import compute_hota_metrics, compute_identity_metrics
 
 from soccer_vision.analyze import analyze
-from soccer_vision.store import open_result
+from soccer_vision.store import open_result, read_info
 
 FPS = 25
 ROLES = {1: "player", 2: "goalkeeper", 3: "referee"}
 BALL = 4
+MIN_IOU = 0.5
 BALL_PX = 20  # on a 1920 wide frame
 SHOT_S = 2.0  # the clip's own tag is about this exact
 SHOTS = ("Shots on target", "Shots off target", "Goal", "Penalty")
@@ -73,35 +74,41 @@ def score(folder: Path, result: Path) -> dict:
     for n in range(frames):
         truth, mine = people.get(n, []), found.get(n, [])
         iou = overlap([t[0] for t in truth], [(m["x1"], m["y1"], m["x2"], m["y2"]) for m in mine])
-        pairs += [(truth[i], mine[j]) for i, j in zip(*linear_sum_assignment(-iou)) if iou[i, j] >= 0.5]
+        # as many good pairs as possible, then the best overlap among those
+        worth = np.where(iou >= MIN_IOU, 1000 + iou, 0)
+        pairs += [(truth[i], mine[j]) for i, j in zip(*linear_sum_assignment(-worth)) if iou[i, j] >= MIN_IOU]
         truth_tracks.append(np.array([t[1] for t in truth], int))
         found_tracks.append(np.array([m["player"] for m in mine], int))
         similar.append(iou)
     truth_tracks, found_tracks = _renumber(truth_tracks), _renumber(found_tracks)
+    in_team = [(t, m) for t, m in pairs if t[3]]
+    same = [t[3] == m["team"] for t, m in in_team if m["team"]]
     # A and B are only names, so the better of the two ways round counts
-    same = [t[3] == m["team"] for t, m in pairs if t[3] and m["team"]]
-    swapped = np.mean(same) < 0.5
-    keepers = [(t[3] == m["team"]) != swapped for t, m in pairs if t[2] == "goalkeeper" and m["team"]]
-    error = [np.hypot(m["pitch_x"] - t[4][0], m["pitch_y"] - t[4][1]) for t, m in pairs if m["pitch_x"] is not None]
-    error = np.array(error)[~np.isnan(error)]
+    name = {"A": "B", "B": "A", None: None} if same and np.mean(same) < 0.5 else {"A": "A", "B": "B", None: None}
+    keepers = [(t, m) for t, m in in_team if t[2] == "goalkeeper"]
+    placed = [(t, m) for t, m in pairs if m["pitch_x"] is not None]
+    error = np.array([np.hypot(m["pitch_x"] - t[4][0], m["pitch_y"] - t[4][1]) for t, m in placed])
+    error = error[~np.isnan(error)]
+    limit = BALL_PX * read_info(db)["size"][0] / 1920
     shown = {row["frame"]: (row["x"], row["y"]) for row in db.execute("SELECT frame, x, y FROM ball")}
     both = [n for n in ball if n in shown]
-    hits = sum(np.hypot(shown[n][0] - ball[n][0], shown[n][1] - ball[n][1]) <= BALL_PX for n in both)
+    hits = sum(np.hypot(shown[n][0] - ball[n][0], shown[n][1] - ball[n][1]) <= limit for n in both)
     shots = [row[0] for row in db.execute("SELECT time FROM events WHERE event = 'shot'")]
-    total, mine = sum(map(len, people.values())), sum(map(len, found.values()))
     return {
-        "people_recall": len(pairs) / total,
-        "people_precision": len(pairs) / mine,
-        "role_right": np.mean([t[2] == m["role"] for t, m in pairs]),
-        "team_right": max(np.mean(same), 1 - np.mean(same)),
-        "keeper_frames": sum(t[2] == "goalkeeper" for t, _ in pairs),
-        "keeper_team_right": sum(keepers),
+        "people_recall": share(len(pairs), sum(map(len, people.values()))),
+        "people_precision": share(len(pairs), sum(map(len, found.values()))),
+        "role_right": share(sum(t[2] == m["role"] for t, m in pairs), len(pairs)),
+        # a person without a team counts as wrong
+        "team_right": share(sum(t[3] == name[m["team"]] for t, m in in_team), len(in_team)),
+        "keeper_boxes": len(keepers),
+        "keeper_team_right": sum(t[3] == name[m["team"]] for t, m in keepers),
         "hota": compute_hota_metrics(truth_tracks, found_tracks, similar)["HOTA"],
         "idf1": compute_identity_metrics(truth_tracks, found_tracks, similar)["IDF1"],
         "ball_frames": len(ball),
-        "ball_found": hits / max(1, len(ball)),
-        "ball_right_when_shown": hits / max(1, len(both)),
-        "placed": len(error) / len(pairs),
+        "ball_found": share(hits, len(ball)),
+        "ball_right_when_shown": share(hits, len(both)),
+        "ball_shown_without_label": len(shown) - len(both),
+        "placed": share(len(placed), len(pairs)),
         "metres_median": np.median(error) if len(error) else None,
         "metres_p90": np.percentile(error, 90) if len(error) else None,
         "action": action,
@@ -109,6 +116,10 @@ def score(folder: Path, result: Path) -> dict:
         "shots": shots,
         "shot_found": any(abs(s - action_s) <= SHOT_S for s in shots) if action in SHOTS else None,
     }
+
+
+def share(part: int, whole: int) -> float | None:
+    return part / whole if whole else None
 
 
 def make_video(folder: Path, path: Path) -> None:
@@ -131,9 +142,11 @@ def main() -> None:
         out.mkdir(parents=True, exist_ok=True)
         make_video(args.clips / name, out / "clip.mp4")
         _, saved = analyze(str(out / "clip.mp4"), out)
-        result = {k: round(float(v), 3) if isinstance(v, (float, np.floating)) else v for k, v in score(args.clips / name, saved).items()}
-        (out / "score.json").write_text(json.dumps(result, indent=1, default=int))
-        print(name, json.dumps(result, default=int), flush=True)
+        result = score(args.clips / name, saved)
+        result = {k: round(float(v), 3) if isinstance(v, (float, np.floating)) else v for k, v in result.items()}
+        line = json.dumps(result, default=int, allow_nan=False)
+        (out / "score.json").write_text(line + "\n")
+        print(name, line, flush=True)
 
 
 if __name__ == "__main__":

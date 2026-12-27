@@ -84,7 +84,7 @@ class Tracker:
 
         self.tracker = BoTSORTTracker(
             frame_rate=self.rate,
-            lost_track_buffer=round(4 * self.rate),
+            lost_track_buffer=120,  # 4 seconds: the library counts these at 30 fps and scales them itself
             track_activation_threshold=0.5,
             high_conf_det_threshold=0.4,
             minimum_iou_threshold_first_assoc=0.1,

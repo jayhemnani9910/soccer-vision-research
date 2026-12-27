@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 from conftest import FRAMES, MATRIX, RED, WHITE, people, person
 
-from soccer_vision.match import assemble, possession
-from soccer_vision.pitch import Fit, fill_between, to_pitch
+from soccer_vision.ground import Fit, fill_between, to_pitch
+from soccer_vision.match import assemble, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, REFEREE, split_by_shirt, team_colours
@@ -59,7 +59,7 @@ def test_event_goes_to_the_player_at_the_ball(clip, fits, squad):
     assert event.player == number_at(match, -40, -15)
     assert event.team == 0
     assert (event.x, event.y) == pytest.approx((-40, -15))
-    assert possession(match) == [1, 0]
+    assert frames_at_ball(match) == [FRAMES, 0]
 
 
 def test_event_between_two_opponents_names_nobody(clip, fits, squad):
@@ -85,7 +85,7 @@ def test_nothing_found_at_all(clip):
     match = assemble(clip, empty, [], {}, {}, [Hit(2.0, "pass", 0.9)])
     assert len(match.people) == 0
     assert match.events == []
-    assert possession(match) is None
+    assert frames_at_ball(match) == [0, 0]
 
 
 def test_without_the_pitch_there_are_still_teams(clip, squad):
@@ -95,6 +95,44 @@ def test_without_the_pitch_there_are_still_teams(clip, squad):
     assert np.isnan(match.events[0].x)
     # the keeper and the referee cannot be told apart, but they are in neither team
     assert np.bincount(match.team[1:] + 1).tolist() == [2, 6, 6]
+
+
+def test_event_is_not_given_to_the_receiver(clip, fits, squad):
+    ball = {**ball_at(-40, -15, range(51)), **ball_at(-25, -12, range(51, FRAMES))}
+    match = assemble(clip, squad, [], ball, fits, [Hit(2.0, "pass", 0.9)])
+    assert match.events[0].player == number_at(match, -40, -15)
+
+
+def test_ball_between_two_team_mates_still_counts_for_the_team(clip, fits, squad):
+    mate = people(person(7, -39, -15, RED))
+    rows = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(mate, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], ball_at(-39.5, -15), fits, [])
+    assert frames_at_ball(match) == [FRAMES, 0]
+    assert {player for player, _ in match.holder.values()} == {-1}
+
+
+def test_one_player_is_never_in_two_places(clip):
+    """A track that loses the pitch keeps going, so a new track beside it is someone else."""
+    rows = people(person(0, 0, 0, RED, frames=range(60)), person(1, 1, 0, RED, frames=range(50, 100)))
+    place = np.where((rows.track == 0) & (rows.frame > 40), np.nan, rows.track.astype(float))
+    joined = rejoin(rows, np.column_stack([place, place]), np.array([0, 0]), 25, [])
+    assert len(set(joined.tolist())) == 2
+
+
+def test_no_shirt_seen_means_no_team(clip, fits, squad):
+    hidden = people(person(8, 20, 20, [np.nan] * 3))
+    rows = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(hidden, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], {}, fits, [])
+    assert match.team[number_at(match, 20, 20)] == -1
+
+
+def test_referee_passing_the_goal_stays_referee(clip, fits, squad):
+    keep = squad.track != 20
+    rows = squad.__class__(*(getattr(squad, f)[keep] for f in squad.__dataclass_fields__))
+    passing = people(person(40, -50, 1, [20.0, 128, 128], role=REFEREE, frames=range(12)))
+    rows = squad.__class__(*(np.concatenate([getattr(rows, f), getattr(passing, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], {}, fits, [])
+    assert match.role[number_at(match, -50, 1)] == REFEREE
 
 
 def test_track_that_jumps_to_an_opponent_is_split():

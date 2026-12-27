@@ -19,7 +19,7 @@ NEW_PATH_COST = 3.0  # starting somewhere else needs this much evidence
 class BallPath:
     frame: np.ndarray
     xy: np.ndarray  # pixels
-    score: np.ndarray  # detector score, 0 for filled frames
+    score: np.ndarray  # path score of the candidate, 0 for filled frames
     seen: np.ndarray  # False where the position is a straight line between two sightings
 
 
@@ -45,6 +45,7 @@ def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: i
     shot = np.searchsorted(cuts, p[:, 0], side="right")
     total = np.zeros(len(p))
     back = np.full(len(p), -1)
+    linked_on = np.zeros(len(p), bool)  # False where the path starts anew, somewhere else
     best, best_at = 0.0, -1  # best finished path among earlier frames
     waiting, waiting_at = 0.0, -1  # the same, including the current frame
     first = 0
@@ -59,11 +60,11 @@ def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: i
         if len(j):
             gap = n - p[j, 0]
             pace = np.hypot(p[j, 1] - x, p[j, 2] - y) / (SPEED * width * gap / fps)
-            linked = total[j] - JUMP_COST * pace**2 - HOLE_COST * (gap / step - 1)
-            linked[pace > 1] = -np.inf
-            k = linked.argmax()
-            if linked[k] > value:
-                value, source = linked[k], j[k]
+            link = total[j] - JUMP_COST * pace**2 - HOLE_COST * (gap / step - 1)
+            link[pace > 1] = -np.inf
+            k = link.argmax()
+            if link[k] > value:
+                value, source, linked_on[i] = link[k], j[k], True
         total[i], back[i] = value + s, source
         if total[i] > waiting:
             waiting, waiting_at = total[i], i
@@ -71,13 +72,13 @@ def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: i
     while i >= 0:
         chain.append(i)
         i = back[i]
-    return _fill(p[chain[::-1]], shot[chain[::-1]], fps, step)
+    return _fill(p[chain[::-1]], linked_on[chain[::-1]], step)
 
 
-def _fill(path: np.ndarray, shot: np.ndarray, fps: float, step: int) -> BallPath:
+def _fill(path: np.ndarray, linked: np.ndarray, step: int) -> BallPath:
     frame, xy, score, seen = [], [], [], []
     for k, (n, x, y, s) in enumerate(path):
-        if k and shot[k] == shot[k - 1] and n - path[k - 1, 0] <= LINK_S * fps:
+        if linked[k]:
             a = path[k - 1]
             for m in range(int(a[0]) + step, int(n), step):
                 t = (m - a[0]) / (n - a[0])

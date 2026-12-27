@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from soccer_vision.pitch import Fit
+from soccer_vision.ground import Fit
 from soccer_vision.track import People
 from soccer_vision.video import Clip
 

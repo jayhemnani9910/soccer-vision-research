@@ -18,6 +18,7 @@ LENGTH = 100  # frames the network looks at together
 PAD = 5  # black frames before the first one
 RATE = 12.5  # frames per second the network was trained on
 HOP = 25  # frames between windows
+QUICK_HOP = 50  # found 37 passes where 25 found 39
 SAME = 12  # frames within which two hits of one label count as the same event
 
 
@@ -36,8 +37,8 @@ def _gate_shift():
 
 
 class Spotter:
-    def __init__(self, device: str):
-        self.device = device
+    def __init__(self, device: str, hop: int = HOP):
+        self.device, self.hop = device, hop
         # the second head was for the authors' extra training data
         self.net = TDEED(_gate_shift(), [len(LABELS) + 1, 18], LENGTH)
         self.net.load_state_dict(torch.load(fetch("ball-actions"), map_location="cpu", weights_only=True))
@@ -68,13 +69,13 @@ class Spotter:
         black = torch.zeros((3, SIZE[1], SIZE[0]), dtype=torch.uint8)
         # the network was trained with at most a few black frames before the video starts
         window, start = deque([black] * PAD, maxlen=LENGTH), -PAD
-        since = HOP
+        since = self.hop
         for image in self._images(clip, total):
             if len(window) == LENGTH:
                 start += 1
             window.append(image)
             since += 1
-            if len(window) == LENGTH and since >= HOP:
+            if len(window) == LENGTH and since >= self.hop:
                 yield start, torch.stack(list(window))
                 since = 0
         if since:

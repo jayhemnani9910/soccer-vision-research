@@ -13,7 +13,7 @@ from .detect import Detector, detect, find_ball_colour
 from .match import Match, assemble
 from .pick import weigh
 from .pitch import PitchFinder, find_pitch
-from .spot import Spotter
+from .spot import HOP, QUICK_HOP, Spotter
 from .store import ANNOTATED, EXPORTED, save
 from .track import Tracker
 from .video import Clip, ahead, download, is_link, open_clip
@@ -22,13 +22,14 @@ from .weights import WEIGHTS, DownloadError, fetch
 
 PARTLY = "people and ball, partly"
 SAVE_EVERY_S = 300
-LONG = 10_000  # frames from which it pays to compile the networks
+LONG = 5_000  # frames from which it pays to compile the networks for people and ball
+LONG_PITCH = 25_000  # the same for the pitch: slower to compile, and used less
 QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date
 CODE = {
     "people and ball": ("video.py", "detect.py", "yolo.py", "motion.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
-    "pitch": ("video.py", "ground.py", "pitch.py", "vendor/pnlcalib"),
+    "pitch": ("video.py", "ground.py", "pitch.py", "yolo.py", "vendor/pnlcalib"),
     "events": ("video.py", "spot.py", "vendor/tdeed"),
 }
 
@@ -109,7 +110,7 @@ def analyze(
 ) -> tuple[Match, Path]:
     """Analyse a video file or link. Returns the match and the path of the saved database.
 
-    `quick` looks at every second picture and leaves out the slowest ball model."""
+    `quick` looks at every second picture, leaves out the slowest ball model and looks for events half as often."""
     device = device or pick_device()
     out.mkdir(parents=True, exist_ok=True)
     video = download(source, out) if is_link(source) else Path(source)
@@ -132,13 +133,13 @@ def analyze(
             notes.append(f"The ball is found less often: {e}")
             print(notes[-1])
     steps = Steps(out / "steps", clip, tuple(without))
-    fast = device != "cpu" and len(clip.numbers) >= LONG
-    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), fast), steps))
+    frames = len(clip.numbers) if device != "cpu" else 0
+    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
     balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width))
-    fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device)))
+    fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_PITCH)))
     try:
-        hits = steps.run("events", lambda: Spotter(device)(clip))
+        hits = steps.run("events", lambda: Spotter(device, QUICK_HOP if quick else HOP)(clip))
     except DownloadError as e:
         # its files come from places that can refuse a download; the rest is still worth having
         hits = []

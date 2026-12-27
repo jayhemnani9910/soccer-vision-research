@@ -23,10 +23,13 @@ def upload(images: list[np.ndarray], device: str) -> torch.Tensor:
 def compiled(net: torch.nn.Module):
     """The same network, a third faster, after a minute of work at its first picture. Its input must keep one size."""
     os.environ.setdefault("TORCHINDUCTOR_COMPILE_THREADS", "2")  # each helper takes half a GB of memory
-    fast = torch.compile(net, dynamic=False)
+    fast = None
 
     def run(x: torch.Tensor):
         nonlocal fast
+        if fast is None:
+            net(x)  # YOLO lays out its grid at the first picture; that part cannot be compiled
+            fast = torch.compile(net, dynamic=False)
         try:
             return fast(x)
         except Exception as e:

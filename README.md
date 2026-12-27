@@ -35,7 +35,7 @@ The folder then holds:
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
 
-You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow.
+You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
 
 Measured on a laptop with an RTX 3070 (8 GB):
 
@@ -44,7 +44,7 @@ Measured on a laptop with an RTX 3070 (8 GB):
 | 4 minutes of video | 6 min 10 s | 3 min 39 s |
 | 95 minutes of video | 2 h 21 min | not measured |
 
-The long one used at most 3.3 GB of memory and 3.2 GB of disk, nearly all of it for the annotated video. It was stopped by force on the way and went on where it was. Such a run is saved every five minutes of video.
+The long one is a 2 minute clip joined 47 times, to test time, memory and stopping. It used at most 3.3 GB of memory and 3.2 GB of disk, nearly all of it for the annotated video. It was stopped by force on the way and went on where it was. Such a run is saved every five minutes of video.
 
 ## What to expect
 
@@ -80,7 +80,7 @@ What it does not do:
 - No names and no shirt numbers. A player number is one track, and a player who leaves the picture comes back with a new number.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
 - Close-ups and replays are not recognised as such. Events are left out when few people are in view.
-- Worn or faint pitch lines mean no pitch positions. `show` says how many frames were placed.
+- Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
 - Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
 - One video at a time: no playlists, no live streams.
 - "At the ball" is not the official possession figure.
@@ -106,7 +106,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Copyright (C) 2026 Jay Hemnani. Licensed under the [GNU AGPL v3.0](LICENSE), because the tool is built on [Ultralytics](https://github.com/ultralytics/ultralytics), which is AGPL-3.0. Code under `soccer_vision/vendor/` keeps its own licence: PnLCalib is GPL-2.0-or-later, T-DEED is GPL-3.0, WASB is MIT.
 
-The models are not part of this repository. Each is downloaded from its author:
+The models are not part of this repository. Each is downloaded from its author. What the football detector was trained on is not stated by its author:
 
 | Model | Used for | Licence |
 |---|---|---|

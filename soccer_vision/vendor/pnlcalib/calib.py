@@ -1,7 +1,7 @@
 """Keypoints and lines to camera parameters. From PnLCalib (https://github.com/mguti97/PnLCalib), commit 42088864170f.
 
 Copyright (C) 2024-2026 Marc Gutiérrez-Pérez. SPDX-License-Identifier: GPL-2.0-or-later
-Training and plotting code removed; the maths is unchanged.
+Training, plotting and ground-only code removed. The line fit works on arrays and voting skips repeated fits; the results are the same.
 """
 import sys
 import cv2
@@ -11,7 +11,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from .optimize import vector_to_mtx,  point_to_line_distance, get_opt_vector, line_plane_intersection, \
-                                    plane_from_P, plane_from_H
+                                    plane_from_P, clip_lines
 
 
 keypoint_world_coords_2D = [[0., 0.], [52.5, 0.], [105., 0.], [0., 13.84], [16.5, 13.84], [88.5, 13.84], [105., 13.84],
@@ -104,7 +104,6 @@ class FramebyFrameCalib:
         self.principal_point = np.array([iwidth/2, iheight/2])
         self.position = None
         self.rotation = None
-        self.homography = None
 
         self.alpha = 0.7 #weight optimize function
 
@@ -263,20 +262,6 @@ class FramebyFrameCalib:
         else:
             return None
 
-    def reproj_err_ground(self, obj_pts, img_pts):
-        if self.homography is not None:
-            err, n = 0, 0
-            for i in range(len(obj_pts)):
-                proj_point = self.homography @ np.array([obj_pts[i][0], obj_pts[i][1], 1.])
-                proj_point /= proj_point[-1]
-                err_point = (img_pts[i] - proj_point[:2])
-                err += np.sum(err_point**2)
-                n += 1
-
-            return np.sqrt(err/n)
-        else:
-            return None
-
     def vector_to_params(self, vector):
         position = vector[:3]
         rot_vector = np.array(vector[3:])
@@ -317,52 +302,27 @@ class FramebyFrameCalib:
                 if distance2 <= threshold and distance1 <= threshold:
                     self.lines_dict_cons[key] = value
 
-    def line_optimizer(self, vector, img_pts, obj_pts):
+    def line_optimizer(self, vector, img_pts, obj_pts, seen, ends):
         P = vector_to_mtx(vector, self.calibration)
-        if not any(np.isnan(P.flatten())):
+        if np.isnan(P).any():
+            return np.full(2 * (len(img_pts) + len(ends[0])), np.inf)
 
-            plane_normal, plane_point = plane_from_P(P, self.position, self.principal_point)
+        proj = np.column_stack([obj_pts, np.ones(len(obj_pts))]) @ P.T
+        err1 = (img_pts - proj[:, :2] / proj[:, 2:]).ravel()
+        plane_normal, plane_point = plane_from_P(P, self.position, self.principal_point)
+        first, last = (points @ P[:, :3].T + P[:, 3] for points in clip_lines(*ends, plane_normal, plane_point))
+        first, last = first[:, :2] / first[:, 2:], last[:, :2] / last[:, 2:]
+        A, B = last[:, 1] - first[:, 1], last[:, 0] - first[:, 0]
+        C = last[:, 0] * first[:, 1] - last[:, 1] * first[:, 0]
+        length = np.sqrt(A**2 + B**2)
+        err2 = (A[:, None] * seen[:, 0::2] - B[:, None] * seen[:, 1::2] + C[:, None]) / np.where(length > 0, length, np.inf)[:, None]
+        return np.concatenate(((1 - self.alpha) * err1, self.alpha * err2.ravel()))
 
-            points, proj_points = [], []
-            for i in range(len(img_pts)):
-                points.append(img_pts[i])
-                proj_point = P @ np.array([obj_pts[i][0], obj_pts[i][1], obj_pts[i][2], 1.])
-                scale = proj_point[-1]
-                proj_point /= scale
-                proj_points.append(proj_point[:2])
-
-            err1 = (np.array(points) - np.array(proj_points)).ravel()
-
-            err2 = []
-            for key, value in self.lines_dict_cons.items():
-                y1, y2 = value['y_1'], value['y_2']
-                x1, x2 = value['x_1'], value['x_2']
-
-                wp1, wp2 = line_world_coords_3D[key - 1]
-                p = line_plane_intersection(wp1, wp2, plane_normal, plane_point)
-
-                if len(p) == 2:
-                    proj1 = P @ np.array([p[0][0], p[0][1], p[0][2], 1.])
-                    proj2 = P @ np.array([p[1][0], p[1][1], p[1][2], 1.])
-                else:
-                    proj1 = P @ np.array([wp1[0], wp1[1], wp1[2], 1.])
-                    proj2 = P @ np.array([wp2[0], wp2[1], wp2[2], 1.])
-
-                proj1 /= proj1[-1]
-                proj2 /= proj2[-1]
-                distance1 = point_to_line_distance(proj1, proj2, np.array([x1, y1]))
-                distance2 = point_to_line_distance(proj1, proj2, np.array([x2, y2]))
-                err2.append([distance1, distance2])
-
-            return np.concatenate(((1-self.alpha)*err1, self.alpha*np.array(err2).ravel()))
-            #return np.array(err2).ravel()
-
-        else:
-            err = []
-            for i in range(len(img_pts)+len( self.lines_dict_cons)):
-                err.append([np.inf, np.inf])
-            return np.array(err).ravel()
-
+    def agreeing_lines(self):
+        """The lines kept by lines_consensus as arrays: (n, 4) pixels seen, and both ends on the pitch in metres."""
+        seen = np.array([[v["x_1"], v["y_1"], v["x_2"], v["y_2"]] for v in self.lines_dict_cons.values()]).reshape(-1, 4)
+        ends = np.array([line_world_coords_3D[key - 1] for key in self.lines_dict_cons], float).reshape(-1, 2, 3)
+        return seen, (ends[:, 0], ends[:, 1])
 
     def get_cam_params(self, mode='full', use_ransac=0, refine=False, refine_w_lines=False):
         flags = cv2.CALIB_FIX_PRINCIPAL_POINT | cv2.CALIB_FIX_ASPECT_RATIO
@@ -442,7 +402,7 @@ class FramebyFrameCalib:
                     self.lines_consensus()
                     vector = get_opt_vector(self.position, self.rotation)
                     res = least_squares(self.line_optimizer, vector, verbose=0, ftol=1e-4, x_scale="jac", method='trf',
-                                         args=(img_pts, obj_pts))
+                                         args=(img_pts, obj_pts, *self.agreeing_lines()))
 
                     vector_opt = res['x']
                     if not any(np.isnan(vector_opt)):
@@ -475,251 +435,25 @@ class FramebyFrameCalib:
             return None, None
 
 
-    def estimate_calibration_matrix_from_plane_homography(self, homography):
-        """
-        This method initializes the calibration matrix from the homography between the world plane of the pitch
-        and the image. It is based on the extraction of the calibration matrix from the homography (Algorithm 8.2 of
-        Multiple View Geometry in computer vision, p225). The extraction is sensitive to noise, which is why we keep the
-        principal point in the middle of the image rather than using the one extracted by this method.
-        :param homography: homography between the world plane of the pitch and the image
-        """
-        H = np.reshape(homography, (9,))
-        A = np.zeros((5, 6))
-        A[0, 1] = 1.
-        A[1, 0] = 1.
-        A[1, 2] = -1.
-        A[2, 3] = self.principal_point[1] / self.principal_point[0]
-        A[2, 4] = -1.0
-        A[3, 0] = H[0] * H[1]
-        A[3, 1] = H[0] * H[4] + H[1] * H[3]
-        A[3, 2] = H[3] * H[4]
-        A[3, 3] = H[0] * H[7] + H[1] * H[6]
-        A[3, 4] = H[3] * H[7] + H[4] * H[6]
-        A[3, 5] = H[6] * H[7]
-        A[4, 0] = H[0] * H[0] - H[1] * H[1]
-        A[4, 1] = 2 * H[0] * H[3] - 2 * H[1] * H[4]
-        A[4, 2] = H[3] * H[3] - H[4] * H[4]
-        A[4, 3] = 2 * H[0] * H[6] - 2 * H[1] * H[7]
-        A[4, 4] = 2 * H[3] * H[6] - 2 * H[4] * H[7]
-        A[4, 5] = H[6] * H[6] - H[7] * H[7]
-
-        u, s, vh = np.linalg.svd(A)
-        w = vh[-1]
-        W = np.zeros((3, 3))
-        W[0, 0] = w[0] / w[5]
-        W[0, 1] = w[1] / w[5]
-        W[0, 2] = w[3] / w[5]
-        W[1, 0] = w[1] / w[5]
-        W[1, 1] = w[2] / w[5]
-        W[1, 2] = w[4] / w[5]
-        W[2, 0] = w[3] / w[5]
-        W[2, 1] = w[4] / w[5]
-        W[2, 2] = w[5] / w[5]
-
-        try:
-            Ktinv = np.linalg.cholesky(W)
-        except np.linalg.LinAlgError:
-            K = np.eye(3)
-            return False, K
-
-        K = np.linalg.inv(np.transpose(Ktinv))
-        K /= K[2, 2]
-
-        self.xfocal_length = K[0, 0]
-        self.yfocal_length = K[1, 1]
-        # the principal point estimated by this method is very noisy, better keep it in the center of the image
-        self.principal_point = (self.image_width / 2, self.image_height / 2)
-        # self.principal_point = (K[0,2], K[1,2])
-        self.calibration = np.array([
-            [self.xfocal_length, 0, self.principal_point[0]],
-            [0, self.yfocal_length, self.principal_point[1]],
-            [0, 0, 1]
-        ], dtype='float')
-        return True, K
-
-
-    def from_homography(self):
-        """
-        This method initializes the essential camera parameters from the homography between the world plane of the pitch
-        and the image. It is based on the extraction of the calibration matrix from the homography (Algorithm 8.2 of
-        Multiple View Geometry in computer vision, p225), then using the relation between the camera parameters and the
-        same homography, we extract rough rotation and position estimates (Example 8.1 of Multiple View Geometry in
-        computer vision, p196).
-        :param homography: The homography that captures the transformation between the 3D flat model of the soccer pitch
-         and its image.
-        """
-        success, _ = self.estimate_calibration_matrix_from_plane_homography(self.homography)
-        if not success:
-            return False
-
-        hprim = np.linalg.inv(self.calibration) @ self.homography
-        lambda1 = 1 / np.linalg.norm(hprim[:, 0])
-        lambda2 = 1 / np.linalg.norm(hprim[:, 1])
-        lambda3 = np.sqrt(lambda1 * lambda2)
-
-        r0 = hprim[:, 0] * lambda1
-        r1 = hprim[:, 1] * lambda2
-        r2 = np.cross(r0, r1)
-
-        R = np.column_stack((r0, r1, r2))
-        u, s, vh = np.linalg.svd(R)
-        R = u @ vh
-        if np.linalg.det(R) < 0:
-            u[:, 2] *= -1
-            R = u @ vh
-        self.rotation = R
-        t = hprim[:, 2] * lambda3
-        self.position = - np.transpose(R) @ t
-        return True
-
-
-    def lines_consensus_ground(self, threshold=100):
-        H = self.homography
-        plane_normal, plane_point = plane_from_H(H, self.position, self.principal_point)
-
-        self.lines_dict_cons = {}
-        if plane_normal is not None:
-            for key, value in self.lines_dict.items():
-                y1, y2 = value['y_1'], value['y_2']
-                x1, x2 = value['x_1'], value['x_2']
-
-                wp1, wp2 = line_world_coords_3D[key - 1]
-                p = line_plane_intersection(wp1, wp2, plane_normal, plane_point)
-                if len(p) == 2:
-                    proj1 = H @ np.array([p[0][0], p[0][1], 1.])
-                    proj2 = H @ np.array([p[1][0], p[1][1], 1.])
-                else:
-                    proj1 = H @ np.array([wp1[0], wp1[1], 1.])
-                    proj2 = H @ np.array([wp2[0], wp2[1], 1.])
-
-                proj1 /= proj1[-1]
-                proj2 /= proj2[-1]
-                distance1 = point_to_line_distance(proj1, proj2, np.array([x1, y1]))
-                distance2 = point_to_line_distance(proj1, proj2, np.array([x2, y2]))
-
-                if distance2 <= threshold and distance1 <= threshold:
-                    self.lines_dict_cons[key] = value
-
-    def line_optimizer_ground(self, vector, img_pts, obj_pts):
-        H = np.append(vector, 1).reshape(3, 3)
-        if not any(np.isnan(H.flatten())):
-
-            plane_normal, plane_point = plane_from_H(H, self.position, self.principal_point)
-
-            points, proj_points = [], []
-            for i in range(len(img_pts)):
-                # if pts[0][i] <= 57:
-                points.append(img_pts[i])
-                proj_point = H @ np.array([obj_pts[i][0], obj_pts[i][1], 1.])
-                scale = proj_point[-1]
-                proj_point /= scale
-                proj_points.append(proj_point[:2])
-
-            err1 = (np.array(points) - np.array(proj_points)).ravel()
-
-            err2 = []
-            for key, value in self.lines_dict_cons.items():
-                y1, y2 = value['y_1'], value['y_2']
-                x1, x2 = value['x_1'], value['x_2']
-
-                wp1, wp2 = line_world_coords_3D[key - 1]
-                p = line_plane_intersection(wp1, wp2, plane_normal, plane_point)
-
-                if len(p) == 2:
-                    proj1 = H @ np.array([p[0][0], p[0][1], 1.])
-                    proj2 = H @ np.array([p[1][0], p[1][1], 1.])
-                else:
-                    proj1 = H @ np.array([wp1[0], wp1[1], 1.])
-                    proj2 = H @ np.array([wp2[0], wp2[1], 1.])
-
-                proj1 /= proj1[-1]
-                proj2 /= proj2[-1]
-                distance1 = point_to_line_distance(proj1, proj2, np.array([x1, y1]))
-                distance2 = point_to_line_distance(proj1, proj2, np.array([x2, y2]))
-                err2.append([distance1, distance2])
-
-            return np.concatenate(((1 - self.alpha) * err1, self.alpha * np.array(err2).ravel()))
-        else:
-            err = []
-            for i in range(len(img_pts)+len( self.lines_dict_cons)):
-                err.append([np.inf, np.inf])
-            return np.array(err).ravel()
-
-
-    def get_homography_from_ground_plane(self, use_ransac=5., inverse=False, refine_lines=False):
-        self.get_per_plane_correspondences(mode='ground_plane', use_ransac=use_ransac)
-        obj_pts, img_pts = self.get_correspondences('ground_plane')
-
-        if len(obj_pts) >= 4:
-            if use_ransac > 0:
-               H, mask = cv2.findHomography(obj_pts, img_pts, cv2.RANSAC, use_ransac)
-            else:
-               H, mask = cv2.findHomography(obj_pts, img_pts)
-
-            if H is not None:
-                self.homography = H
-                self.from_homography()
-                rep_err = self.reproj_err_ground(obj_pts, img_pts)
-                if self.position is not None:
-                    if refine_lines:
-                        self.lines_consensus_ground()
-                        vector = H.flatten()[:-1]
-                        res = least_squares(self.line_optimizer_ground, vector, verbose=0, ftol=1e-4, x_scale="jac",
-                                            method='lm', args=(img_pts, obj_pts))
-    
-                        vector_opt = res['x']
-                        if not any(np.isnan(vector_opt)):
-                            H = np.append(vector_opt, 1).reshape(3, 3)
-                            self.homography = H
-                            rep_err = self.reproj_err_ground(obj_pts, img_pts)
-                if inverse:
-                    H_inv = np.linalg.inv(H)
-                    return H_inv / H_inv[-1, -1], rep_err
-                else:
-                    return H, rep_err
-            else:
-                return None, None
-        else:
-            return None, None
-
-
     def heuristic_voting(self, refine=False, refine_lines=False, th=5.):
-        final_results = []
+        final_results, tried = [], set()
         for mode in ['full', 'ground_plane', 'main']:
             for use_ransac in [0, 5, 10, 15, 25, 50]:
+                self.get_per_plane_correspondences(mode=mode, use_ransac=use_ransac)
+                points = str((self.ord_pts, self.key_pts))
+                if points in tried:
+                    continue
+                tried.add(points)
                 cam_params, ret = self.get_cam_params(mode=mode, use_ransac=use_ransac,
                                                       refine=refine, refine_w_lines=refine_lines)
                 if ret:
                     result_dict = {'mode': mode, 'use_ransac': use_ransac, 'rep_err': ret,
                                    'cam_params': cam_params, 'calib_plane': self.ord_pts[0]}
                     final_results.append(result_dict)
+                    if mode == 'full' and use_ransac == 0 and ret <= th:
+                        return result_dict  # it wins whatever the others say
 
         if final_results:
-            final_results.sort(key=lambda x: (x['rep_err'], x['mode']))
-            for res in final_results:
-                if res['mode'] == 'full' and res['use_ransac'] == 0 and res['rep_err'] <= th:
-                    return res
-            # Return the first element in the sorted list (if it's not empty)
-            return final_results[0]
+            return min(final_results, key=lambda x: (x['rep_err'], x['mode']))
         else:
             return None
-
-    def heuristic_voting_ground(self, refine_lines=False, th=5.):
-        final_results = []
-        for use_ransac in [0, 5, 10, 15, 25, 50]:
-            H, ret = self.get_homography_from_ground_plane(use_ransac=use_ransac, inverse=True, refine_lines=refine_lines)
-            if H is not None:
-                result_dict = {'use_ransac': use_ransac, 'rep_err': ret, 'homography': H}
-                final_results.append(result_dict)
-
-        if final_results:
-            final_results.sort(key=lambda x: (x['rep_err']))
-            for res in final_results:
-                if res['use_ransac'] == 0 and res['rep_err'] <= th:
-                    return res
-            # Return the first element in the sorted list (if it's not empty)
-            return final_results[0]
-        else:
-            return None
-
-

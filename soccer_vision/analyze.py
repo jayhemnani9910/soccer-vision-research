@@ -23,14 +23,14 @@ from .weights import WEIGHTS, DownloadError, fetch
 PARTLY = "people and ball, partly"
 SAVE_EVERY_S = 300
 LONG = 5_000  # frames from which it pays to compile the networks for people and ball
-LONG_PITCH = 25_000  # the same for the pitch: slower to compile, and used less
+LONG_REST = 25_000  # the same for pitch and events: slower to compile, and used less
 QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date
 CODE = {
     "people and ball": ("video.py", "detect.py", "yolo.py", "motion.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
     "pitch": ("video.py", "ground.py", "pitch.py", "yolo.py", "vendor/pnlcalib"),
-    "events": ("video.py", "spot.py", "vendor/tdeed"),
+    "events": ("video.py", "spot.py", "yolo.py", "vendor/tdeed"),
 }
 
 
@@ -137,9 +137,9 @@ def analyze(
     people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
     balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width))
-    fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_PITCH)))
+    fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_REST)))
     try:
-        hits = steps.run("events", lambda: Spotter(device, QUICK_HOP if quick else HOP)(clip))
+        hits = steps.run("events", lambda: Spotter(device, QUICK_HOP if quick else HOP, frames >= LONG_REST)(clip))
     except DownloadError as e:
         # its files come from places that can refuse a download; the rest is still worth having
         hits = []

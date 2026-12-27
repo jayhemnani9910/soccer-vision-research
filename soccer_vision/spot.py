@@ -37,12 +37,17 @@ def _gate_shift():
 
 
 class Spotter:
-    def __init__(self, device: str, hop: int = HOP):
+    def __init__(self, device: str, hop: int = HOP, fast: bool = False):
+        """`fast` compiles the network, which only pays in a long video."""
         self.device, self.hop = device, hop
         # the second head was for the authors' extra training data
         self.net = TDEED(_gate_shift(), [len(LABELS) + 1, 18], LENGTH)
         self.net.load_state_dict(torch.load(fetch("ball-actions"), map_location="cpu", weights_only=True))
         self.net.to(device).eval()
+        if fast:
+            from .yolo import compiled
+
+            self.net = compiled(self.net)
         self.mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(3, 1, 1)
         self.std = torch.tensor([0.229, 0.224, 0.225], device=device).view(3, 1, 1)
 
@@ -86,7 +91,8 @@ class Spotter:
     def _images(self, clip: Clip, total: int):
         """Frames at the network's own rate, whatever the rate of the video."""
         wanted = 0
-        for n, image in with_progress(clip.frames(), clip):
+        every = int(clip.rate / RATE) if clip.rate % RATE == 0 else 1
+        for n, image in with_progress(ahead(clip.frames(every)), clip):
             while wanted < total and n - clip.start >= wanted * clip.fps / RATE - clip.step / 2:
                 small = cv2.cvtColor(cv2.resize(image, SIZE), cv2.COLOR_BGR2RGB)
                 yield torch.from_numpy(small).permute(2, 0, 1)

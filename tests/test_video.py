@@ -1,0 +1,46 @@
+import cv2
+import numpy as np
+import pytest
+
+from soccer_vision.track import CutFinder
+from soccer_vision.video import is_link, open_clip
+
+
+def test_reads_every_frame_with_file_frame_numbers(video):
+    clip = open_clip(video, start_s=1)
+    assert [n for n, _ in clip.frames()] == list(range(25, 75))
+    assert [n for n, _ in clip.frames(every=20)] == [25, 45, 65]
+
+
+def test_duration_and_end_of_file(video):
+    assert open_clip(video, 1, 0.4).numbers == range(25, 35)
+    assert open_clip(video, 2, 99).stop == 75
+    with pytest.raises(ValueError, match="3.0 s long"):
+        open_clip(video, start_s=5)
+
+
+def test_fast_video_is_read_at_every_second_frame(tmp_path):
+    path = tmp_path / "fast.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 50, (64, 64))
+    for _ in range(20):
+        writer.write(np.zeros((64, 64, 3), np.uint8))
+    writer.release()
+    clip = open_clip(path)
+    assert clip.rate == 25
+    assert [n for n, _ in clip.frames()] == list(range(0, 20, 2))
+
+
+def test_not_a_video(tmp_path):
+    (tmp_path / "x.mp4").write_text("hello")
+    with pytest.raises(ValueError, match="Cannot open"):
+        open_clip(tmp_path / "x.mp4")
+
+
+def test_finds_the_one_cut(video):
+    is_cut = CutFinder()
+    assert [n for n, image in open_clip(video).frames() if is_cut(image)] == [50]
+
+
+def test_is_link():
+    assert is_link("https://youtu.be/abc")
+    assert not is_link("match.mp4")

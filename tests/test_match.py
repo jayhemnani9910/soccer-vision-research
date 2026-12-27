@@ -1,0 +1,114 @@
+import numpy as np
+import pytest
+from conftest import FRAMES, MATRIX, RED, WHITE, people, person
+
+from soccer_vision.match import assemble, possession
+from soccer_vision.pitch import Fit, fill_between, to_pitch
+from soccer_vision.rejoin import rejoin
+from soccer_vision.spot import Hit, peaks
+from soccer_vision.teams import GOALKEEPER, REFEREE, split_by_shirt, team_colours
+
+
+def number_at(match, x, y):
+    """The player number of whoever stands at (x, y) metres."""
+    return int(match.people.track[np.nanargmin(np.linalg.norm(match.place - [x, y], axis=1))])
+
+
+def ball_at(x, y, frames=range(FRAMES)):
+    return {n: np.array([[16 * x + 960, 16 * y + 540, 0.8]]) for n in frames}
+
+
+def test_everyone_gets_the_right_role_and_team(clip, fits, squad):
+    match = assemble(clip, squad, [], {}, fits, [])
+    assert len(match.role) - 1 == 14
+    keeper, referee = number_at(match, -50, 0), number_at(match, 0, 0)
+    assert match.role[keeper] == GOALKEEPER
+    assert match.role[referee] == REFEREE
+    assert match.team[referee] == -1
+    red, white = number_at(match, -40, -15), number_at(match, -25, -12)
+    assert match.team[[red, white, keeper]].tolist() == [0, 1, 0]
+
+
+def test_event_goes_to_the_player_at_the_ball(clip, fits, squad):
+    hits = [Hit(2.0, "pass", 0.9), Hit(2.1, "drive", 0.5), Hit(4.0, "pass", 0.2), Hit(5.0, "goal", 0.9)]
+    match = assemble(clip, squad, [], ball_at(-40, -15), fits, hits)
+    # one moment is one event, weak ones are left out, and goals are not trusted
+    assert [(e.label, e.time) for e in match.events] == [("pass", 2.0)]
+    event = match.events[0]
+    assert event.player == number_at(match, -40, -15)
+    assert event.team == 0
+    assert (event.x, event.y) == pytest.approx((-40, -15))
+    assert possession(match) == [1, 0]
+
+
+def test_event_between_two_opponents_names_nobody(clip, fits, squad):
+    rows = people(
+        *(person(i, 3 * i, 20, RED) for i in range(4)),
+        *(person(10 + i, 3 * i, -20, WHITE) for i in range(4)),
+        person(5, -10, 0, RED),
+        person(15, -9, 0, WHITE),
+    )
+    event = assemble(clip, rows, [], ball_at(-9.5, 0), fits, [Hit(2.0, "pass", 0.9)]).events[0]
+    assert (event.player, event.team) == (-1, -1)
+
+
+def test_no_events_next_to_a_cut_or_in_a_close_up(clip, fits, squad):
+    hits = [Hit(2.0, "pass", 0.9)]
+    assert not assemble(clip, squad, [60], ball_at(-40, -15), fits, hits).events
+    few = people(person(0, 0, 0, RED), person(1, 5, 0, WHITE))
+    assert not assemble(clip, few, [], ball_at(0, 0), fits, hits).events
+
+
+def test_nothing_found_at_all(clip):
+    empty = people(person(0, 0, 0, RED)).__class__(*(np.zeros((0, *s)) for s in ((), (), (4,), (), (), (3,))))
+    match = assemble(clip, empty, [], {}, {}, [Hit(2.0, "pass", 0.9)])
+    assert len(match.people) == 0
+    assert match.events == []
+    assert possession(match) is None
+
+
+def test_without_the_pitch_there_are_still_teams(clip, squad):
+    match = assemble(clip, squad, [], ball_at(-40, -15), {}, [Hit(2.0, "pass", 0.9)])
+    assert np.isnan(match.place).all()
+    assert match.events[0].team == 0
+    assert np.isnan(match.events[0].x)
+
+
+def test_track_that_jumps_to_an_opponent_is_split():
+    rows = people(
+        person(0, 0, 0, RED, frames=range(100)) + person(0, 1, 0, WHITE, frames=range(100, 200)),
+        *(person(i, 5 * i, 5, RED) for i in range(1, 4)),
+        *(person(i, 5 * i, -5, WHITE) for i in range(4, 7)),
+    )
+    fixed, team = split_by_shirt(rows, team_colours(rows, 25), 25)
+    first, second = fixed.track[fixed.frame == 50][0], fixed.track[fixed.frame == 150][0]
+    assert first != second
+    assert (team[first], team[second]) == (0, 1)
+
+
+def test_rejoin_needs_same_team_reach_and_no_cut():
+    rows = people(person(0, 0, 0, RED, frames=range(50)), person(1, 4, 0, RED, frames=range(75, 125)))
+    place = np.array([[0.0, 0] if t == 0 else [4.0, 0] for t in rows.track])
+
+    def tracks(place=place, group=(0, 0), cuts=()):
+        return len(set(rejoin(rows, place, np.array(group), 25, list(cuts)).tolist()))
+
+    assert tracks() == 1
+    assert tracks(group=(0, 1)) == 2
+    assert tracks(cuts=[60]) == 2
+    assert tracks(place=place * 10) == 2  # 40 m in one second
+
+
+def test_camera_is_filled_in_only_over_short_gaps_in_one_shot(clip):
+    moved = MATRIX + [[0, 0, 100], [0, 0, 0], [0, 0, 0]]
+    fits = {0: Fit(MATRIX, None, 1), 10: Fit(moved, None, 1), 100: Fit(MATRIX, None, 1)}
+    full = fill_between(fits, clip, [])
+    assert sorted(full) == [*range(11), 100]
+    assert to_pitch(full[5], np.array([[1010.0, 540]])) == pytest.approx(np.array([[0.0, 0]]))
+    assert sorted(fill_between(fits, clip, [5])) == [0, 10, 100]
+
+
+def test_peaks_fade_their_neighbours():
+    scores = np.zeros(100)
+    scores[[20, 22, 60]] = 0.9, 0.8, 0.5
+    assert [i for i, _ in peaks(scores, 12, 0.3)] == [20, 60]

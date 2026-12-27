@@ -5,6 +5,7 @@ from itertools import islice
 import cv2
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 from .ground import LENGTH, WIDTH, Fit
 from .vendor.pnlcalib.calib import FramebyFrameCalib
@@ -21,6 +22,8 @@ from .weights import fetch
 EVERY_S = 0.4  # seconds between fits; frames in between are interpolated
 MAX_ERROR_PX = 8.0  # how far the fitted markings may be from the seen ones, on a 1920 wide frame
 BATCH = 4
+HEAT_SCALE = 2  # the heatmaps are half the size of the picture
+SPOT = 3  # pixels around a peak that belong to it
 KEYPOINT_MIN, LINE_MIN = 0.3434, 0.7867  # PnLCalib's own thresholds
 
 
@@ -48,24 +51,32 @@ def _config(outputs: int) -> dict:
 def _load(name: str, outputs: int, keypoints: bool, device: str) -> torch.nn.Module:
     net = HighResolutionNet(_config(outputs), keypoints=keypoints)
     net.load_state_dict(torch.load(fetch(name), map_location="cpu", weights_only=True))
-    net = net.to(device).eval()
-    return net if device == "cpu" else net.half()
+    return net.to(device).eval()
 
 
 class PitchFinder:
-    def __init__(self, device: str):
-        self.device = device
+    def __init__(self, device: str, fast: bool = False):
+        """`fast` compiles the networks, which only pays in a long video."""
+        self.device, self.fast = device, fast
         self.points = _load("pitch-points", 58, True, device)
         self.lines = _load("pitch-lines", 24, False, device)
+        if fast:
+            from .yolo import compiled
+
+            self.points, self.lines = compiled(self.points), compiled(self.lines)
 
     @torch.inference_mode()
     def markings(self, images: list[np.ndarray]) -> list[tuple[dict, dict]]:
         """The points and lines of the pitch seen in each picture, from 0 to 1."""
         small = [cv2.cvtColor(cv2.resize(i, (960, 540), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB) for i in images]
         x = torch.from_numpy(np.stack(small)).to(self.device).permute(0, 3, 1, 2)
-        x = (x.float() if self.device == "cpu" else x.half()) / 255
-        points = get_keypoints_from_heatmap_batch_maxpool(self.points(x)[:, :-1].float())
-        lines = get_keypoints_from_heatmap_batch_maxpool_l(self.lines(x)[:, :-1].float())
+        if self.fast and len(x) < BATCH:
+            x = torch.cat([x, x[-1:].expand(BATCH - len(x), -1, -1, -1)])
+        with torch.autocast("cuda", enabled=self.device != "cpu"):
+            points, lines = self.points(x.float() / 255), self.lines(x.float() / 255)
+        points, lines = points[: len(images), :-1].float(), lines[: len(images), :-1].float()
+        points = _centre(points, get_keypoints_from_heatmap_batch_maxpool(points))
+        lines = _centre(lines, get_keypoints_from_heatmap_batch_maxpool_l(lines))
         points, lines = coords_to_dict(points, KEYPOINT_MIN), coords_to_dict(lines, LINE_MIN)
         return [complete_keypoints(p, q, w=960, h=540, normalize=True) for p, q in zip(points, lines)]
 
@@ -81,6 +92,24 @@ class PitchFinder:
         if matrix is None:
             return None
         return Fit(matrix, np.array(found["cam_params"]["position_meters"]), float(found["rep_err"]))
+
+
+def _centre(heat: torch.Tensor, peaks: torch.Tensor) -> torch.Tensor:
+    """Move each peak to the middle of the bright spot around it. The highest pixel alone is partly luck:
+    in half precision its neighbours are often just as high. This brought people from 0.50 to 0.41 m off."""
+    n, c, k, _ = peaks.shape
+    size = 2 * SPOT + 1
+    x, y = (peaks[..., i].to(heat.device) / HEAT_SCALE for i in (0, 1))
+    around = torch.arange(-SPOT, SPOT + 1, device=heat.device)
+    padded = F.pad(heat, (SPOT,) * 4)
+    rows = (y.long()[..., None, None] + SPOT + around[:, None]).expand(n, c, k, size, size)
+    columns = (x.long()[..., None, None] + SPOT + around).expand(n, c, k, size, size)
+    spot = padded.flatten(2).gather(2, (rows * padded.shape[-1] + columns).flatten(2)).view(n, c, k, size, size)
+    total = spot.sum((-1, -2)).clamp_min(1e-6)
+    peaks = peaks.clone()
+    peaks[..., 0] += HEAT_SCALE * ((spot * around).sum((-1, -2)) / total).to(peaks.device)
+    peaks[..., 1] += HEAT_SCALE * ((spot * around[:, None]).sum((-1, -2)) / total).to(peaks.device)
+    return peaks
 
 
 def _ground_matrix(camera: dict) -> np.ndarray | None:

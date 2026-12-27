@@ -22,6 +22,7 @@ from .weights import WEIGHTS, DownloadError, fetch
 
 PARTLY = "people and ball, partly"
 SAVE_EVERY_S = 300
+LONG = 10_000  # frames from which it pays to compile the networks
 QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date
@@ -131,7 +132,8 @@ def analyze(
             notes.append(f"The ball is found less often: {e}")
             print(notes[-1])
     steps = Steps(out / "steps", clip, tuple(without))
-    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without)), steps))
+    fast = device != "cpu" and len(clip.numbers) >= LONG
+    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), fast), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
     balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width))
     fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device)))

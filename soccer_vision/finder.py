@@ -7,7 +7,7 @@ import torch.nn.functional as F
 from .pick import Seen, merge
 from .vendor.wasb.model import FRAMES, BallNet
 from .weights import fetch
-from .yolo import Yolo
+from .yolo import Yolo, compiled
 
 SURE = 0.6  # with the detector this sure of the ball in all pictures, the others add nothing
 SMALL_MIN = 0.02  # weak candidates are welcome: pick.py weighs them all
@@ -20,11 +20,13 @@ MODELS = ("small-ball", "ball-heatmap")
 
 
 class BallFinder:
-    def __init__(self, device: str, without: tuple[str, ...] = ()):
+    def __init__(self, device: str, without: tuple[str, ...] = (), fast: bool = False):
         """`without` names the models that could not be downloaded. The others then have to do."""
         self.device = device
-        self.small = None if "small-ball" in without else Yolo("small-ball", device)
+        self.small = None if "small-ball" in without else Yolo("small-ball", device, fast)
         self.net = None if "ball-heatmap" in without else self._load_net()
+        if self.net and fast:
+            self.net = compiled(self.net)
 
     def _load_net(self) -> BallNet:
         net = BallNet()

@@ -29,14 +29,14 @@ class FrameBoxes:
 
 
 class Detector:
-    def __init__(self, device: str, without: tuple[str, ...] = ()):
+    def __init__(self, device: str, without: tuple[str, ...] = (), fast: bool = False):
         from .finder import BallFinder
         from .yolo import Yolo
 
-        self.model = Yolo("detector", device)
+        self.model = Yolo("detector", device, fast)
         self.device = device
         self.repaint = False
-        self.finder = BallFinder(device, without)
+        self.finder = BallFinder(device, without, fast)
         self.role_of = {i: ROLES.index(n) for i, n in self.model.names.items() if n in ROLES}
         self.ball_class = next(i for i, n in self.model.names.items() if n == "ball")
 

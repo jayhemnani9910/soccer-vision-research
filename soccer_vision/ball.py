@@ -57,7 +57,8 @@ def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: i
     while i >= 0:
         chain.append(i)
         i = back[i]
-    return _sure(_fill(p[chain[::-1]], linked_on[chain[::-1]], step), round(fps / 2 / step) * step)
+    path = _fill(p[chain[::-1]], linked_on[chain[::-1]], step)
+    return _sure(path, np.array(sorted(candidates)), cuts, round(fps / 2 / step) * step)
 
 
 def _fill(path: np.ndarray, linked: np.ndarray, step: int) -> BallPath:
@@ -78,10 +79,13 @@ def _fill(path: np.ndarray, linked: np.ndarray, step: int) -> BallPath:
     return BallPath(np.array(frame), np.array(xy), np.array(score), np.array(seen))
 
 
-def _sure(path: BallPath, half: int) -> BallPath:
-    """Leave out stretches with little evidence."""
+def _sure(path: BallPath, frames: np.ndarray, cuts: list[int], half: int) -> BallPath:
+    """Leave out stretches with little evidence: the mean score over a second, within the shot."""
+    shot = np.searchsorted(cuts, path.frame, side="right")
+    edges = np.array([frames[0], *cuts, frames[-1] + 1])
+    first = np.maximum(path.frame - half, edges[shot])
+    last = np.minimum(path.frame + half + 1, edges[shot + 1])  # not included
     total = np.concatenate([[0], np.cumsum(path.score)])
-    first, last = np.searchsorted(path.frame, path.frame - half), np.searchsorted(path.frame, path.frame + half, side="right")
-    step = np.diff(path.frame).min() if len(path.frame) > 1 else 1
-    keep = (total[last] - total[first]) / (2 * half / step + 1) >= SHOWN
+    evidence = total[np.searchsorted(path.frame, last)] - total[np.searchsorted(path.frame, first)]
+    keep = evidence >= SHOWN * (np.searchsorted(frames, last) - np.searchsorted(frames, first))
     return BallPath(path.frame[keep], path.xy[keep], path.score[keep], path.seen[keep])

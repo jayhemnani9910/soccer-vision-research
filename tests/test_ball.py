@@ -49,3 +49,13 @@ def test_a_guess_is_not_shown():
     # but one weak second does not break a good path
     good = {n: [(500, 500, 0.6)] for n in range(100)} | {n: [(500, 500, 0.1)] for n in range(45, 55)}
     assert len(path(good).frame) == 100
+
+
+def test_evidence_is_weighed_within_the_shot():
+    # as good at the ends of a clip as in the middle
+    assert len(path({n: [(500, 500, 0.2)] for n in range(100)}).frame) == 100
+    # a good shot does not lend its evidence to the next one
+    weak = {n: [(500, 500, 0.9 if n < 50 else 0.1)] for n in range(100)}
+    assert path(weak, cuts=[50]).frame.tolist() == list(range(50))
+    # half a second of ball in a long empty stretch is a guess
+    assert len(path({n: [(500, 500, 0.3)] if 40 <= n < 48 else [] for n in range(100)}).frame) == 0

@@ -1,6 +1,8 @@
 import numpy as np
+from conftest import people, person
 
-from soccer_vision.track import even_light, grass_light, shirt_colour
+from soccer_vision.teams import judge_shirts
+from soccer_vision.track import even_light, grass_at_feet, pick_shirts, shirt_colours
 
 
 def picture(shade):
@@ -15,8 +17,8 @@ def picture(shade):
 def test_shade_does_not_turn_white_into_black():
     boxes = [np.array([60, 40, 100, 140]), np.array([200, 40, 240, 140])]
     sun, shade = picture(1), picture(0.1)
-    raw = np.array([shirt_colour(image, b) for image in (sun, shade) for b in boxes], np.float32)
-    grass = np.array([grass_light(image, b) for image in (sun, shade) for b in boxes])
+    raw = pick_shirts(np.array([shirt_colours(image, b, grass_at_feet(image, b)) for image in (sun, shade) for b in boxes], np.float32))
+    grass = np.array([grass_at_feet(image, b)[0] for image in (sun, shade) for b in boxes])
     assert raw[2, 0] < raw[0, 0] / 2
     even = even_light(raw, grass)
     assert np.allclose(even[0], even[2], atol=6)
@@ -31,5 +33,27 @@ def test_black_shirt_in_deep_shade_stays_dark():
 def test_unknown_grass_and_shirt_are_left_alone():
     shirts = np.array([[100, 128, 128], [np.nan] * 3], np.float32)
     assert np.allclose(even_light(shirts, np.array([np.nan, 100])), shirts, atol=1, equal_nan=True)
-    assert np.isnan(grass_light(np.full((200, 200, 3), 128, np.uint8), np.array([50, 50, 90, 150])))
+    assert np.isnan(grass_at_feet(np.full((200, 200, 3), 128, np.uint8), np.array([50, 50, 90, 150]))).all()
     assert np.allclose(even_light(shirts, np.full(2, np.nan)), shirts, equal_nan=True)
+
+
+def test_a_green_and_white_shirt_is_not_white():
+    """The green of a kit is not the green of the grass, so it counts when a team wears it."""
+    image = np.full((200, 300, 3), (20, 150, 100), np.uint8)
+    image[40:140, 60:100] = (70, 130, 30)
+    image[40:140, 72:84] = 230  # white number and stripes
+    image[40:140, 200:240] = 230
+    green, white = np.array([60, 40, 100, 140]), np.array([200, 40, 240, 140])
+    look = lambda box: shirt_colours(image, box, grass_at_feet(image, box))
+    two_teams = pick_shirts(np.array([look(green), look(white)]))
+    assert two_teams[0, 1] < 110 and abs(two_teams[1, 1] - 128) < 3
+    image[60:90, 60:66] = (20, 150, 100)  # grass showing next to the body still does not count
+    assert np.allclose(pick_shirts(np.array([look(green), look(white)])), two_teams)
+    # one green shirt among many others is no team
+    assert np.allclose(pick_shirts(np.array([look(green)] + [look(white)] * 9))[0, 1:], 128, atol=3)
+
+
+def test_close_team_colours_do_not_make_everyone_odd():
+    colours = np.array([[170.0, 110, 151], [200, 126, 127]])
+    shirts = people(person(0, 0, 0, colours[0]), person(1, 5, 0, [238.0, 128, 126]), person(2, 10, 0, [140.0, 175, 152]))
+    assert judge_shirts(shirts, colours)[0].tolist() == [False, False, True]

@@ -10,6 +10,9 @@ from .detect import FrameBoxes
 CUT_ALIGN = 0.3  # a pan only shifts the picture (measured: 0.68 and up); after a cut nothing lines up
 CUT_CHANGE = 18.0  # mean change in grey level; pans in the same clips stayed under 12
 SHIRT_MIN_PIXELS = 40
+GRASS_LIKE = 10  # Lab a and b: green this close to the grass at someone's feet is grass, other green may be a shirt
+GREEN_SHIRT = 0.3  # this much of such green makes a green shirt
+GREEN_KIT = 0.25  # share of green shirts when a team wears green (measured: 0.43 and up; without such a team 0.13 at most)
 MAX_GAIN = 4.0  # deep shade was measured at 3.2; more would turn a black shirt white
 
 
@@ -54,30 +57,44 @@ class CutFinder:
         return align < CUT_ALIGN
 
 
-def shirt_colour(image: np.ndarray, box: np.ndarray) -> np.ndarray:
-    """Median Lab colour of the upper body, leaving out grass."""
+def shirt_colours(image: np.ndarray, box: np.ndarray, grass: np.ndarray) -> np.ndarray:
+    """Median Lab colour of the upper body without anything green, the same without grass only, and how much other
+    green there is: seven numbers. `grass` is what grass_at_feet says."""
     x1, y1, x2, y2 = box
     w, h = x2 - x1, y2 - y1
     crop = image[max(0, int(y1 + 0.15 * h)) : int(y1 + 0.5 * h), max(0, int(x1 + 0.2 * w)) : int(x1 + 0.8 * w)]
     if crop.shape[0] * crop.shape[1] < SHIRT_MIN_PIXELS:
-        return np.full(3, np.nan)
+        return np.full(7, np.nan)
     lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).reshape(-1, 3)
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    shirt = ~((hsv[:, 0] > 32) & (hsv[:, 0] < 88) & (hsv[:, 1] > 60))
-    # a green shirt looks like grass: then use the whole crop
-    return np.median(lab[shirt] if shirt.mean() > 0.25 else lab, axis=0)
+    green = (hsv[:, 0] > 32) & (hsv[:, 0] < 88) & (hsv[:, 1] > 60)
+    like_grass = green & (np.isnan(grass[0]) | (np.linalg.norm(lab[:, 1:] - grass[1:], axis=1) < GRASS_LIKE))
+    # when nearly all is left out, use the whole crop
+    colours = [np.median(lab if out.mean() >= 0.75 else lab[~out], axis=0) for out in (green, like_grass)]
+    return np.concatenate([*colours, [green.mean() - like_grass.mean()]])
 
 
-def grass_light(image: np.ndarray, box: np.ndarray) -> float:
-    """How bright the grass at someone's feet is (0 to 255), nan when there is too little of it."""
+def pick_shirts(both: np.ndarray) -> np.ndarray:
+    """One Lab colour per box from the rows of shirt_colours. Green only counts in a video with a team in green:
+    elsewhere it is mostly grass in the shade, and makes the colours less sure."""
+    other_green = both[~np.isnan(both[:, 6]), 6]
+    green_kit = len(other_green) and (other_green > GREEN_SHIRT).mean() > GREEN_KIT
+    return both[:, 3:6] if green_kit else both[:, :3]
+
+
+def grass_at_feet(image: np.ndarray, box: np.ndarray) -> np.ndarray:
+    """How bright the grass at someone's feet is (0 to 255), and its Lab a and b. All nan when there is too little of it."""
     x1, y1, x2, y2 = box
     w, h = x2 - x1, y2 - y1
     crop = image[max(0, int(y2 - 0.15 * h)) : int(y2 + 0.15 * h) + 1, max(0, int(x1 - w)) : int(x2 + w) + 1]
     if crop.shape[0] * crop.shape[1] < SHIRT_MIN_PIXELS:
-        return np.nan
+        return np.full(3, np.nan)
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV).reshape(-1, 3)
     grass = (hsv[:, 0] > 25) & (hsv[:, 0] < 95) & (hsv[:, 1] > 40)
-    return np.median(hsv[grass, 2]) if grass.mean() > 0.3 else np.nan
+    if grass.mean() <= 0.3:
+        return np.full(3, np.nan)
+    lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).reshape(-1, 3)
+    return np.array([np.median(hsv[grass, 2]), *np.median(lab[grass, 1:], axis=0)])
 
 
 def even_light(shirts: np.ndarray, grass: np.ndarray) -> np.ndarray:
@@ -140,8 +157,9 @@ class Tracker:
         box = people.xyxy[keep]
         track = self.first_id + people.tracker_id[keep]
         self.next_id = max(self.next_id, track.max() + 1)
-        shirts = np.array([shirt_colour(image, b) for b in box], np.float32)
-        self.grass += [grass_light(image, b) for b in box]
+        grass = [grass_at_feet(image, b) for b in box]
+        shirts = np.array([shirt_colours(image, b, g) for b, g in zip(box, grass)], np.float32)
+        self.grass += [g[0] for g in grass]
         self.blocks.append((np.full(len(box), n), track, box, people.confidence[keep], people.class_id[keep], shirts))
 
     def people(self) -> People:
@@ -149,5 +167,5 @@ class Tracker:
             none = np.zeros(0, int)
             return People(none, none, np.zeros((0, 4)), np.zeros(0), none, np.zeros((0, 3)))
         people = People(*(np.concatenate(column) for column in zip(*self.blocks)))
-        people.shirt = even_light(people.shirt, np.array(self.grass))
+        people.shirt = even_light(pick_shirts(people.shirt), np.array(self.grass))
         return people

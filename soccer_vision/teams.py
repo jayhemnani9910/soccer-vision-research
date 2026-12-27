@@ -11,6 +11,7 @@ MIN_PIECE_S = 0.4  # a shorter run of the other colour is noise, not another per
 LIGHTNESS = 0.5  # shadows change lightness more than colour
 ODD_SHIRT = 0.45  # further from both teams than this share of the gap between them: not a team shirt
 OWN_SHIRT = 0.25  # this close to a team's colour it is that team's shirt
+CLOSE_TEAMS = 50  # teams closer than this do not make the two limits above any tighter
 APART = 25  # two teams are at least this different (measured: 45 and up); one team alone mostly splits at 11 to 26
 MISTAKEN = 0.1  # the detector calls more than this share of a team's boxes referees: do not believe it there
 ASIDE = 0.25  # a crop with both teams in it falls between the two colours, not to the side of them
@@ -101,6 +102,7 @@ def judge_shirts(people: People, colours: np.ndarray) -> tuple[np.ndarray, np.nd
     """Per track id: clearly in neither team's shirt, and clearly in one of them. Both can be False."""
     a, b = _scaled(colours)
     gap = np.linalg.norm(b - a)
+    unit = max(gap, CLOSE_TEAMS)
     odd, own = np.zeros((2, people.track.max() + 1), bool)
     for t, rows in rows_by(people.track).items():
         shirts = people.shirt[rows]
@@ -109,8 +111,8 @@ def judge_shirts(people: People, colours: np.ndarray) -> tuple[np.ndarray, np.nd
             continue
         shirt = _scaled(_no_stronger(np.median(shirts, axis=0), colours)) - a
         along = shirt @ (b - a) / gap**2  # 0 is team 0, 1 is team 1
-        aside = np.linalg.norm(shirt - along * (b - a)) / gap
-        nearest = min(along, 1 - along)
+        aside = np.linalg.norm(shirt - along * (b - a)) / unit
+        nearest = min(along, 1 - along) * gap / unit
         away = np.hypot(aside, nearest if nearest > 0 else nearest * BEYOND)
         odd[t] = aside > ASIDE and away > ODD_SHIRT
         own[t] = away < OWN_SHIRT

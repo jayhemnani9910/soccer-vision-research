@@ -97,12 +97,17 @@ def overlap(a, b) -> np.ndarray:
 def score(folder: Path, result: Path) -> dict:
     people, ball, (action, action_s), frames = read_labels(folder / "Labels-GameState.json")
     db = open_result(result)
+    passes = labelled_passes(people, ball)
+    # quick mode looks at every second frame, and only those can be judged
+    used = range(0, frames, round(frames / read_info(db)["frames"]))
+    people = {n: rows for n, rows in people.items() if n in used}
+    ball = {n: xy for n, xy in ball.items() if n in used}
     found = defaultdict(list)
     query = "SELECT p.*, role, team FROM positions p JOIN players USING (player) ORDER BY frame"
     for row in db.execute(query):
         found[row["frame"]].append(row)
     pairs, truth_tracks, found_tracks, similar = [], [], [], []
-    for n in range(frames):
+    for n in used:
         truth, mine = people.get(n, []), found.get(n, [])
         iou = overlap([t[0] for t in truth], [(m["x1"], m["y1"], m["x2"], m["y2"]) for m in mine])
         # as many good pairs as possible, then the best overlap among those
@@ -125,7 +130,6 @@ def score(folder: Path, result: Path) -> dict:
     hits = sum(np.hypot(shown[n][0] - ball[n][0], shown[n][1] - ball[n][1]) <= limit for n in both)
     shots = [row[0] for row in db.execute("SELECT time FROM events WHERE event = 'shot'")]
     kicks = db.execute(f"SELECT time, team FROM events WHERE event IN ({', '.join('?' * len(PASSES))})", PASSES).fetchall()
-    passes = labelled_passes(people, ball)
     apart = np.abs(np.subtract.outer([t for t, _ in passes], [t for t, _ in kicks])).reshape(len(passes), len(kicks))
     # one reported kick can only be one of the passes
     matched = [(i, j) for i, j in zip(*linear_sum_assignment(np.minimum(apart, 9 * PASS_S))) if apart[i, j] <= PASS_S]
@@ -177,12 +181,13 @@ def main() -> None:
     parser.add_argument("clips", type=Path)
     parser.add_argument("names", nargs="+")
     parser.add_argument("-o", "--out", type=Path, required=True)
+    parser.add_argument("--quick", action="store_true", help="score the quick mode")
     args = parser.parse_args()
     for name in args.names:
         out = args.out / name
         out.mkdir(parents=True, exist_ok=True)
         make_video(args.clips / name, out / "clip.mp4")
-        _, saved = analyze(str(out / "clip.mp4"), out)
+        _, saved = analyze(str(out / "clip.mp4"), out, quick=args.quick)
         result = score(args.clips / name, saved)
         result = {k: round(float(v), 3) if isinstance(v, (float, np.floating)) else v for k, v in result.items()}
         line = json.dumps(result, default=int, allow_nan=False)

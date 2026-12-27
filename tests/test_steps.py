@@ -8,6 +8,7 @@ from soccer_vision import analyze, weights
 from soccer_vision.analyze import Steps
 from soccer_vision.detect import FrameBoxes
 from soccer_vision.pick import Seen
+from soccer_vision.store import open_result, read_info
 from soccer_vision.video import open_clip
 
 
@@ -88,3 +89,29 @@ def test_a_long_video_goes_on_where_it_was_saved(tmp_path, monkeypatch):
     assert abs(whole[2][42].motion[0, 2] + 8) < 0.5
     for field in ("frame", "track", "box"):
         assert np.array_equal(getattr(again[0], field), getattr(whole[0], field))
+
+
+@pytest.mark.parametrize("size, quick, looks, said", [((640, 360), False, 50, []), ((640, 360), True, 25, ["Quick"]), ((640, 168), False, 50, ["wide"])])
+def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, looks, said):
+    writer = cv2.VideoWriter(str(tmp_path / "in.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 25, size)
+    for _ in range(50):
+        writer.write(np.zeros((size[1], size[0], 3), np.uint8))
+    writer.release()
+    seen, used = [], {}
+
+    def detector(images, moves):
+        seen.extend(images)
+        boxes = np.array([[300.0, 50, 340, 150]])
+        return [FrameBoxes(boxes, np.array([0.9]), np.array([0]), np.zeros((0, 3)), Seen(np.zeros((0, 5)), boxes, m)) for m in moves]
+
+    monkeypatch.setattr(analyze, "fetch", lambda name: None)
+    monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
+    monkeypatch.setattr(analyze, "Detector", lambda device, without, fast: used.update(without=without) or detector)
+    monkeypatch.setattr(analyze, "PitchFinder", lambda device, fast: None)
+    monkeypatch.setattr(analyze, "find_pitch", lambda clip, finder: {})
+    monkeypatch.setattr(analyze, "Spotter", lambda device, hop, fast: lambda clip: [])
+    _, saved = analyze.analyze(str(tmp_path / "in.mp4"), tmp_path / "out", device="cpu", quick=quick)
+    notes = read_info(open_result(saved))["notes"]
+    assert len(seen) == looks
+    assert used["without"] == (("ball-heatmap",) if quick else ())
+    assert [word for word in ("Quick", "wide") if any(word in note for note in notes)] == said

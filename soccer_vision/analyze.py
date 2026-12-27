@@ -24,6 +24,7 @@ PARTLY = "people and ball, partly"
 SAVE_EVERY_S = 300
 LONG = 5_000  # frames from which it pays to compile the networks for people and ball
 LONG_REST = 40_000  # the same for pitch and events: slower to compile, and used less
+WIDE = 2.5  # wider than any film or TV picture: a stitched panorama
 QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date
@@ -127,6 +128,9 @@ def analyze(
     if quick:
         without.append("ball-heatmap")
         notes.append("Quick mode: people and ball are found less often")
+    if clip.width > WIDE * clip.height:
+        notes.append("Very wide picture: people are small in it, and ball, pitch and events cannot be trusted. Cut out the part with the play first")
+        print(notes[-1])
     for name in finder.MODELS:
         if name in without:
             continue

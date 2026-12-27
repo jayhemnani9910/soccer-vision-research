@@ -1,0 +1,135 @@
+"""The video again, with everything that was found drawn on it."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .match import Match
+from .pitch import LENGTH, WIDTH
+from .store import team_name
+from .teams import REFEREE
+from .track import rows_by
+
+GREY, WHITE, YELLOW, BLACK = (150, 150, 150), (255, 255, 255), (0, 230, 255), (0, 0, 0)
+EVENT_S = 1.5  # how long an event stays on screen
+MAP_SCALE = 3  # pixels per metre on the small pitch
+
+
+class Writer:
+    """Writes H.264 with ffmpeg when it is installed, and plain MPEG-4 otherwise."""
+
+    def __init__(self, path: Path, width: int, height: int, fps: float):
+        self.path, self.process, self.video = path, None, None
+        if shutil.which("ffmpeg"):
+            command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}"]
+            command += ["-r", f"{fps}", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264"]
+            command += ["-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
+            self.process = subprocess.Popen(command, stdin=subprocess.PIPE)
+        else:
+            self.video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
+            if not self.video.isOpened():
+                raise RuntimeError(f"Cannot write {path}")
+
+    def write(self, image: np.ndarray) -> None:
+        if self.process:
+            self.process.stdin.write(image.tobytes())
+        else:
+            self.video.write(image)
+
+    def close(self) -> None:
+        if self.process:
+            self.process.stdin.close()
+            if self.process.wait():
+                raise RuntimeError(f"ffmpeg could not write {self.path}")
+        else:
+            self.video.release()
+
+
+def team_colours(match: Match) -> list[tuple[int, int, int]]:
+    """BGR drawing colour of team 0 and 1."""
+    if match.colours is None:
+        return [WHITE, BLACK]
+    lab = np.uint8([np.clip(match.colours, 0, 255)])
+    return [tuple(int(v) for v in c) for c in cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)[0]]
+
+
+def _text(image, text, at, size, colour):
+    cv2.putText(image, text, at, cv2.FONT_HERSHEY_SIMPLEX, size, BLACK, max(3, round(size * 6)), cv2.LINE_AA)
+    cv2.putText(image, text, at, cv2.FONT_HERSHEY_SIMPLEX, size, colour, max(1, round(size * 2)), cv2.LINE_AA)
+
+
+def _empty_map() -> np.ndarray:
+    def px(x, y):
+        return round((x + LENGTH / 2 + 3) * MAP_SCALE), round((y + WIDTH / 2 + 3) * MAP_SCALE)
+
+    image = np.full((round((WIDTH + 6) * MAP_SCALE), round((LENGTH + 6) * MAP_SCALE), 3), (60, 110, 50), np.uint8)
+    cv2.rectangle(image, px(-LENGTH / 2, -WIDTH / 2), px(LENGTH / 2, WIDTH / 2), WHITE, 1)
+    cv2.line(image, px(0, -WIDTH / 2), px(0, WIDTH / 2), WHITE, 1)
+    cv2.circle(image, px(0, 0), round(9.15 * MAP_SCALE), WHITE, 1)
+    for side in (-1, 1):
+        cv2.rectangle(image, px(side * LENGTH / 2, -20.16), px(side * (LENGTH / 2 - 16.5), 20.16), WHITE, 1)
+        cv2.rectangle(image, px(side * LENGTH / 2, -9.16), px(side * (LENGTH / 2 - 5.5), 9.16), WHITE, 1)
+    return image
+
+
+def draw(match: Match, path: Path) -> None:
+    clip, people = match.clip, match.people
+    colours = team_colours(match)
+    rows_at = rows_by(people.frame)
+    ball_at = {n: i for i, n in enumerate(match.ball.frame.tolist())}
+    empty = _empty_map()
+    size = clip.width / 1920
+    part = path.with_name("part." + path.name)
+    writer = Writer(part, clip.width, clip.height, clip.rate)
+    try:
+        for n, image in clip.frames():
+            small = empty.copy()
+            on_map = False
+
+            def dot(place, colour, radius):
+                if np.isnan(place[0]):
+                    return False
+                x, y = ((place + [LENGTH / 2 + 3, WIDTH / 2 + 3]) * MAP_SCALE).round()
+                if not (0 <= x < small.shape[1] and 0 <= y < small.shape[0]):
+                    return False
+                cv2.circle(small, (int(x), int(y)), radius + 1, BLACK, -1, cv2.LINE_AA)
+                cv2.circle(small, (int(x), int(y)), radius, colour, -1, cv2.LINE_AA)
+                return True
+
+            for r in rows_at.get(n, ()):
+                who = people.track[r]
+                team = match.team[who]
+                colour = YELLOW if match.role[who] == REFEREE else colours[team] if team >= 0 else GREY
+                x, y = people.feet[r].round().astype(int).tolist()
+                width = int((people.box[r, 2] - people.box[r, 0]) * 0.7)
+                for shade, thick in ((BLACK, 5), (colour, 3)):
+                    cv2.ellipse(image, (x, y), (width, width // 3), 0, -30, 210, shade, max(1, round(thick * size)), cv2.LINE_AA)
+                name = "ref" if match.role[who] == REFEREE else f"{team_name(team) or '?'}{who}"
+                _text(image, name, (x - width // 2, y + round(26 * size)), 0.6 * size, WHITE)
+                on_map |= dot(match.place[r], colour, 4)
+            if n in ball_at:
+                i = ball_at[n]
+                x, y = match.ball.xy[i].round().astype(int).tolist()
+                # hollow when the ball was not seen in this frame but filled in
+                cv2.circle(image, (x, y), round(14 * size), YELLOW, max(1, round(3 * size)), cv2.LINE_AA)
+                if match.ball.seen[i]:
+                    cv2.drawMarker(image, (x, y - round(28 * size)), YELLOW, cv2.MARKER_TRIANGLE_DOWN, round(16 * size), 3)
+                on_map |= dot(match.ball_place[i], YELLOW, 2)
+            recent = [e for e in match.events if 0 <= n / clip.fps - e.time < EVENT_S]
+            for k, e in enumerate(recent):
+                who = f" {team_name(e.team) or ''}{e.player if e.player >= 0 else ''}".rstrip()
+                _text(image, f"{e.label}{who}", (round(40 * size), round((70 + 50 * k) * size)), 1.3 * size, WHITE)
+            if on_map:
+                scale = clip.width * 0.2 / small.shape[1]
+                small = cv2.resize(small, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+                h, w = small.shape[:2]
+                top, left = clip.height - h - round(20 * size), (clip.width - w) // 2
+                if top >= 0:
+                    image[top : top + h, left : left + w] = small
+            writer.write(image)
+    finally:
+        writer.close()
+    part.replace(path)

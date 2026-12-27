@@ -4,12 +4,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .pick import Seen
 from .video import Clip, ahead, samples, with_progress
 from .weights import fetch
 
 IMAGE_SIZE = 1280
-BATCH = 4
+BATCH = 3  # the ball finder looks at three frames at once
 PEOPLE_MIN = 0.1  # the tracker uses weak boxes to keep a track alive, never to start one
+PEOPLE_SURE = 0.3  # these help to tell the ball from everything else
 BALL_MIN = 0.05  # the ball path decides which weak candidates are real
 LOOKS = 40  # pictures to look at before deciding on the colour of the ball
 YELLOW = 1.5  # repainted, a yellow ball scored 2.7 to 9 times as high; white ones 0.7 to 1.2 times
@@ -22,22 +24,40 @@ class FrameBoxes:
     scores: np.ndarray  # (n,)
     roles: np.ndarray  # (n,) index into ROLES
     ball: np.ndarray  # (m, 3) centre x, centre y, score
+    seen: Seen | None = None  # the same from all ball models, for telling which one is the ball
 
 
 class Detector:
     def __init__(self, device: str):
         from ultralytics import YOLO
 
+        from .finder import BallFinder
+
         self.model = YOLO(fetch("detector"))
         self.device = device
         self.repaint = False
+        self.finder = BallFinder(device)
         names = {i: n.lower() for i, n in self.model.names.items()}
         self.role_of = {i: ROLES.index(n) for i, n in names.items() if n in ROLES}
         self.ball_class = next(i for i, n in names.items() if n == "ball")
 
     def __call__(self, images: list[np.ndarray]) -> list[FrameBoxes]:
-        if self.repaint:
-            images = [yellow_to_white(image) for image in images]
+        """Everything in a few frames that follow each other."""
+        images = self._paint(images)
+        found = self._look(images)
+        people = [f.boxes[f.scores >= PEOPLE_SURE] for f in found]
+        for one, seen in zip(found, self.finder(images, [f.ball for f in found], people)):
+            one.seen = seen
+        return found
+
+    def look(self, images: list[np.ndarray]) -> list[FrameBoxes]:
+        """People and ball by the detector alone."""
+        return self._look(self._paint(images))
+
+    def _paint(self, images: list[np.ndarray]) -> list[np.ndarray]:
+        return [yellow_to_white(image) for image in images] if self.repaint else images
+
+    def _look(self, images: list[np.ndarray]) -> list[FrameBoxes]:
         found = self.model.predict(
             images, imgsz=IMAGE_SIZE, conf=BALL_MIN, device=self.device, quantize=None if self.device == "cpu" else 16, verbose=False
         )
@@ -69,7 +89,7 @@ def find_ball_colour(clip: Clip, detector: Detector) -> None:
     score = {}
     images = list(samples(clip, LOOKS))
     for detector.repaint in (False, True):
-        found = [f for i in range(0, len(images), BATCH) for f in detector(images[i : i + BATCH])]
+        found = [f for i in range(0, len(images), BATCH) for f in detector.look(images[i : i + BATCH])]
         score[detector.repaint] = sum(f.ball[:, 2].max(initial=0) for f in found)
     detector.repaint = bool(score[True] > YELLOW * score[False])
     if detector.repaint:

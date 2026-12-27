@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .ball import BallPath, ball_path, without_lamps
+from .ball import BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
 from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours, split_by_shirt, taken_for_referees, team_colours
@@ -71,7 +71,7 @@ def assemble(
     hits: "list[Hit]",
 ) -> Match:
     cameras = fill_between(steady(fits, cuts), clip, cuts)
-    ball = ball_path(without_lamps(candidates, people), clip.width, clip.fps, clip.step, cuts)
+    ball = ball_path(candidates, clip.width, clip.fps, clip.step, cuts)
     colours = team_colours(people, clip.fps)
     if len(people) and colours is not None:
         people, team = split_by_shirt(people, colours, clip.rate)

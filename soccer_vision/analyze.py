@@ -10,6 +10,7 @@ import torch
 
 from .detect import Detector, detect, find_ball_colour
 from .match import Match, assemble
+from .pick import weigh
 from .pitch import PitchFinder, find_pitch
 from .spot import Spotter
 from .store import ANNOTATED, EXPORTED, save
@@ -23,7 +24,7 @@ SAVE_EVERY_S = 300
 
 # the source files whose change makes a saved step out of date
 CODE = {
-    "people and ball": ("video.py", "detect.py", "track.py"),
+    "people and ball": ("video.py", "detect.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
     "pitch": ("video.py", "ground.py", "pitch.py", "vendor/pnlcalib"),
     "events": ("video.py", "spot.py", "vendor/tdeed"),
 }
@@ -56,7 +57,7 @@ def _follow(clip: Clip, detector, steps: "Steps"):
             first = n
             steps.save(PARTLY, (n, balls, tracker.state()))
         tracker.update(n, image, found)
-        balls[n] = found.ball
+        balls[n] = found.seen
     return tracker.people(), tracker.cuts, balls
 
 
@@ -124,7 +125,7 @@ def analyze(
         hits = []
         notes.append(f"No events: {e}")
         print(notes[-1])
-    match = assemble(clip, people, cuts, balls, fits, hits)
+    match = assemble(clip, people, cuts, weigh(balls, cuts, clip.width), fits, hits)
     if match.colours is None:
         notes.append("No teams: too few players were seen")
     if not fits:

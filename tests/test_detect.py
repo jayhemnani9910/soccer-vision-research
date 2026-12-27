@@ -19,7 +19,7 @@ def test_repaints_only_for_a_yellow_ball(video, plain, repainted, expected):
     class Fake:
         repaint = False
 
-        def __call__(self, images):
+        def look(self, images):
             score = repainted if self.repaint else plain
             ball = np.array([[5, 5, score]]) if score else np.zeros((0, 3))
             return [FrameBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), ball) for _ in images]

@@ -18,6 +18,7 @@ from scipy.optimize import linear_sum_assignment
 from trackers.eval import compute_hota_metrics, compute_identity_metrics
 
 from soccer_vision.analyze import analyze
+from soccer_vision.match import PASSES
 from soccer_vision.store import open_result, read_info
 
 FPS = 25
@@ -26,6 +27,7 @@ BALL = 4
 MIN_IOU = 0.5
 BALL_PX = 20  # on a 1920 wide frame
 SHOT_S = 2.0  # the clip's own tag is about this exact
+PASS_S = 0.5
 SHOTS = ("Shots on target", "Shots off target", "Goal", "Penalty")
 
 
@@ -48,6 +50,40 @@ def read_labels(path: Path):
         people[n].append((box, a["track_id"], ROLES[a["category_id"]], team, place))
     info = data["info"]
     return people, ball, (info["action_class"], (int(info["action_position"]) - int(info["clip_start"])) / 1000), len(number)
+
+
+def labelled_passes(people, ball) -> list[tuple[float, str]]:
+    """(seconds, team) of passes that reached a team-mate, read off the labels: there are no hand-made pass tags.
+
+    One player has the ball for 3 frames or more, it travels, and within 4 seconds another player has it.
+    Passes that are cut out, or received where players are too close together to tell, are not in the list.
+    """
+    held = []
+    for n in sorted(ball):
+        players = [p for p in people.get(n, []) if p[2] != "referee"]
+        if not players:
+            continue
+        box, xy = np.array([p[0] for p in players]), np.array(ball[n])
+        height = box[:, 3] - box[:, 1]
+        aside = np.maximum(0, np.maximum(box[:, 0] - xy[0], xy[0] - box[:, 2]))
+        distance = np.hypot(aside, box[:, 3] - xy[1]) / height
+        order = distance.argsort()
+        if distance[order[0]] >= 0.45 or (len(order) > 1 and distance[order[1]] <= 1.3 * distance[order[0]]):
+            continue
+        _, track, _, team, _ = players[order[0]]
+        if held and held[-1]["track"] == track and n - held[-1]["last"] <= 12:
+            held[-1].update(last=n, frames=held[-1]["frames"] + 1, left=xy, height=height[order[0]])
+        else:
+            held.append(dict(track=track, team=team, first=n, last=n, frames=1, came=xy, left=xy, height=height[order[0]]))
+    held = [h for h in held if h["frames"] >= 3]
+    return [
+        (a["last"] / FPS, a["team"])
+        for a, b in zip(held, held[1:])
+        if a["track"] != b["track"]
+        and a["team"] == b["team"]
+        and 0.2 <= (b["first"] - a["last"]) / FPS <= 4
+        and np.linalg.norm(a["left"] - b["came"]) > 1.25 * a["height"]
+    ]
 
 
 def overlap(a, b) -> np.ndarray:
@@ -88,6 +124,8 @@ def score(folder: Path, result: Path) -> dict:
     both = [n for n in ball if n in shown]
     hits = sum(np.hypot(shown[n][0] - ball[n][0], shown[n][1] - ball[n][1]) <= limit for n in both)
     shots = [row[0] for row in db.execute("SELECT time FROM events WHERE event = 'shot'")]
+    kicks = db.execute(f"SELECT time, team FROM events WHERE event IN ({', '.join('?' * len(PASSES))})", PASSES).fetchall()
+    passes = [(team, [k for k in kicks if abs(k[0] - t) <= PASS_S]) for t, team in labelled_passes(people, ball)]
     return {
         "people_recall": share(len(pairs), sum(map(len, people.values()))),
         "people_precision": share(len(pairs), sum(map(len, found.values()))),
@@ -106,6 +144,10 @@ def score(folder: Path, result: Path) -> dict:
         "metres_median": np.median(error) if len(error) else None,
         "metres_p90": np.percentile(error, 90) if len(error) else None,
         "over_5_metres_off": share(int((error > 5).sum()), len(error)),
+        "passes": len(passes),
+        "passes_found": sum(bool(near) for _, near in passes),
+        "passes_with_right_team": sum(any(name[k[1]] == team for k in near) for team, near in passes),
+        "passes_reported": len(kicks),
         "action": action,
         "action_s": action_s,
         "shots": shots,

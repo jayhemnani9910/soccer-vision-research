@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
@@ -231,12 +233,13 @@ def test_rejoin_needs_same_team_reach_and_no_cut():
 
 def test_camera_is_carried_along_close_to_a_fit_in_the_same_shot(clip):
     """The camera swings one pixel a frame, then the other way: a straight line between the fits would be wrong."""
+    clip = replace(clip, stop=400)
     shift = [min(n, 40 - n) if n <= 40 else 0 for n in clip.numbers]
     at = [np.array([[1, 0, s], [0, 1, 0], [0, 0, 1]]) for s in shift]
     moves = {n: at[n] @ np.linalg.inv(at[n - 1]) for n in clip.numbers[1:]}
-    fits = {n: Fit(at[n] @ MATRIX, None, 1) for n in (0, 40, 199)}
+    fits = {n: Fit(at[n] @ MATRIX, None, 1) for n in (0, 40, 399)}
     full = fill_between(fits, clip, [], moves)
-    assert sorted(full) == [*range(91), *range(149, 200)]  # 2 seconds past the fits; the hole of 6.4 s stays
+    assert sorted(full) == [*range(91), *range(349, 400)]  # 2 seconds past the fits; the hole of 14.4 s stays
     assert to_pitch(full[20], np.array([[980.0, 540]])) == pytest.approx(np.array([[0.0, 0]]), abs=1e-6)
     # the fit at 40 says nothing about the shot before the cut
     cut = fill_between({40: fits[40]}, clip, [30], moves)

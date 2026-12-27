@@ -62,6 +62,7 @@ def test_a_long_video_goes_on_from_the_last_saved_cut(video, tmp_path, monkeypat
             yield n, image, detector([image])[0]
 
     monkeypatch.setattr(analyze, "SAVE_EVERY_S", 0.5)
+    monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
     monkeypatch.setattr(CutFinder, "__call__", lambda self, image: seen[-1] in (25, 50) and len(seen) > 1)
     monkeypatch.setattr(analyze, "ahead", lambda items: items)
     monkeypatch.setattr(analyze, "detect", frames)

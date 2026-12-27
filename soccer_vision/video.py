@@ -65,6 +65,19 @@ class Clip:
             cap.release()
 
 
+def samples(clip: Clip, count: int) -> Iterator[np.ndarray]:
+    """A few pictures spread over the clip, found by jumping, which is quick in a long video."""
+    cap = cv2.VideoCapture(clip.path)
+    try:
+        for n in np.linspace(clip.start, clip.stop - 1, min(count, clip.stop - clip.start) + 2).astype(int)[1:-1]:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(n))
+            ok, image = cap.read()
+            if ok:
+                yield image
+    finally:
+        cap.release()
+
+
 def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = None) -> Clip:
     if not (math.isfinite(start_s) and start_s >= 0):
         raise ValueError("The start must be 0 or more seconds")

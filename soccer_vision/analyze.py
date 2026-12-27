@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from .detect import Detector, detect
+from .detect import Detector, detect, find_ball_colour
 from .match import Match, assemble
 from .pitch import PitchFinder, find_pitch
 from .spot import Spotter
@@ -44,6 +44,7 @@ def pick_device() -> str:
 
 def _follow(clip: Clip, detector, steps: "Steps"):
     """People, cuts and ball candidates. A long video is saved now and then, at a cut, where tracks end anyway."""
+    find_ball_colour(clip, detector)
     tracker, balls = Tracker(clip.rate), {}
     first, saved = clip.start, steps.load(PARTLY)
     if saved:

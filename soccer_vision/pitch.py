@@ -1,8 +1,11 @@
 """Fit a camera to the pitch markings with PnLCalib."""
 
+from itertools import islice
+
 import cv2
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 from .ground import LENGTH, WIDTH, Fit
 from .vendor.pnlcalib.calib import FramebyFrameCalib
@@ -16,8 +19,11 @@ from .vendor.pnlcalib.hrnet import HighResolutionNet
 from .video import Clip, ahead, with_progress
 from .weights import fetch
 
-EVERY_S = 0.4  # seconds between fits; frames in between are interpolated
+EVERY_S = 0.8  # seconds between fits; in between, the last fit moves with the camera
 MAX_ERROR_PX = 8.0  # how far the fitted markings may be from the seen ones, on a 1920 wide frame
+BATCH = 4
+HEAT_SCALE = 2  # the heatmaps are half the size of the picture
+SPOT = 3  # pixels around a peak that belong to it
 KEYPOINT_MIN, LINE_MIN = 0.3434, 0.7867  # PnLCalib's own thresholds
 
 
@@ -49,23 +55,34 @@ def _load(name: str, outputs: int, keypoints: bool, device: str) -> torch.nn.Mod
 
 
 class PitchFinder:
-    def __init__(self, device: str):
-        self.device = device
+    def __init__(self, device: str, fast: bool = False):
+        """`fast` compiles the networks, which only pays in a long video."""
+        self.device, self.fast = device, fast
         self.points = _load("pitch-points", 58, True, device)
         self.lines = _load("pitch-lines", 24, False, device)
+        if fast:
+            from .yolo import compiled
+
+            self.points, self.lines = compiled(self.points), compiled(self.lines)
 
     @torch.inference_mode()
-    def __call__(self, image: np.ndarray) -> Fit | None:
-        """The camera fit, or None when the markings do not fix the camera."""
-        rgb = cv2.cvtColor(cv2.resize(image, (960, 540), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
-        x = torch.from_numpy(rgb).to(self.device).permute(2, 0, 1)[None].float() / 255
+    def markings(self, images: list[np.ndarray]) -> list[tuple[dict, dict]]:
+        """The points and lines of the pitch seen in each picture, from 0 to 1."""
+        small = [cv2.cvtColor(cv2.resize(i, (960, 540), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB) for i in images]
+        x = torch.from_numpy(np.stack(small)).to(self.device).permute(0, 3, 1, 2)
+        if self.fast and len(x) < BATCH:
+            x = torch.cat([x, x[-1:].expand(BATCH - len(x), -1, -1, -1)])
         with torch.autocast("cuda", enabled=self.device != "cpu"):
-            points, lines = self.points(x), self.lines(x)
-        points = get_keypoints_from_heatmap_batch_maxpool(points[:, :-1].float())
-        lines = get_keypoints_from_heatmap_batch_maxpool_l(lines[:, :-1].float())
+            points, lines = self.points(x.float() / 255), self.lines(x.float() / 255)
+        points, lines = points[: len(images), :-1].float(), lines[: len(images), :-1].float()
+        points = _centre(points, get_keypoints_from_heatmap_batch_maxpool(points))
+        lines = _centre(lines, get_keypoints_from_heatmap_batch_maxpool_l(lines))
         points, lines = coords_to_dict(points, KEYPOINT_MIN), coords_to_dict(lines, LINE_MIN)
-        points, lines = complete_keypoints(points[0], lines[0], w=960, h=540, normalize=True)
-        height, width = image.shape[:2]
+        return [complete_keypoints(p, q, w=960, h=540, normalize=True) for p, q in zip(points, lines)]
+
+    @staticmethod
+    def fit(points: dict, lines: dict, width: int, height: int) -> Fit | None:
+        """The camera fit, or None when the markings do not fix the camera."""
         fit = FramebyFrameCalib(iwidth=width, iheight=height, denormalize=True)
         fit.update(points, lines)
         found = fit.heuristic_voting(refine_lines=True)
@@ -75,6 +92,24 @@ class PitchFinder:
         if matrix is None:
             return None
         return Fit(matrix, np.array(found["cam_params"]["position_meters"]), float(found["rep_err"]))
+
+
+def _centre(heat: torch.Tensor, peaks: torch.Tensor) -> torch.Tensor:
+    """Move each peak to the middle of the bright spot around it. The highest pixel alone is partly luck:
+    in half precision its neighbours are often just as high. This brought people from 0.50 to 0.41 m off."""
+    n, c, k, _ = peaks.shape
+    size = 2 * SPOT + 1
+    x, y = (peaks[..., i].to(heat.device) / HEAT_SCALE for i in (0, 1))
+    around = torch.arange(-SPOT, SPOT + 1, device=heat.device)
+    padded = F.pad(heat, (SPOT,) * 4)
+    rows = (y.long()[..., None, None] + SPOT + around[:, None]).expand(n, c, k, size, size)
+    columns = (x.long()[..., None, None] + SPOT + around).expand(n, c, k, size, size)
+    spot = padded.flatten(2).gather(2, (rows * padded.shape[-1] + columns).flatten(2)).view(n, c, k, size, size)
+    total = spot.sum((-1, -2)).clamp_min(1e-6)
+    peaks = peaks.clone()
+    peaks[..., 0] += HEAT_SCALE * ((spot * around).sum((-1, -2)) / total).to(peaks.device)
+    peaks[..., 1] += HEAT_SCALE * ((spot * around[:, None]).sum((-1, -2)) / total).to(peaks.device)
+    return peaks
 
 
 def _ground_matrix(camera: dict) -> np.ndarray | None:
@@ -92,5 +127,12 @@ def _ground_matrix(camera: dict) -> np.ndarray | None:
 def find_pitch(clip: Clip, finder: PitchFinder) -> dict[int, Fit]:
     """Camera fits for every few frames; frames without a good fit are left out."""
     every = max(1, round(EVERY_S * clip.rate))
-    fits = {n: finder(image) for n, image in with_progress(ahead(clip.frames(every)), clip)}
+
+    def seen():
+        frames = ahead(clip.frames(every))
+        while batch := list(islice(frames, BATCH)):
+            yield from zip([n for n, _ in batch], finder.markings([image for _, image in batch]))
+
+    # the models and the maths overlap: one needs the graphics card, the other the processor
+    fits = {n: finder.fit(*found, clip.width, clip.height) for n, found in with_progress(ahead(seen()), clip)}
     return {n: f for n, f in fits.items() if f is not None}

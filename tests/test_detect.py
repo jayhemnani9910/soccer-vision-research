@@ -1,8 +1,13 @@
+import time
+
 import numpy as np
 import pytest
 
-from soccer_vision.detect import FrameBoxes, find_ball_colour, yellow_to_white
-from soccer_vision.video import open_clip, samples
+from soccer_vision.detect import FrameBoxes, detect, find_ball_colour, yellow_to_white
+from soccer_vision.motion import Motion
+from soccer_vision.pick import Seen
+from soccer_vision.track import Tracker
+from soccer_vision.video import ahead, open_clip, samples
 
 
 def test_only_yellow_changes():
@@ -32,3 +37,41 @@ def test_repaints_only_for_a_yellow_ball(video, plain, repainted, expected):
 def test_samples_are_spread(video):
     assert len(list(samples(open_clip(video), 5))) == 5
     assert len(list(samples(open_clip(video, 0, 0.12), 40))) == 3
+
+
+def test_a_track_goes_on_when_the_camera_swings():
+    """The picture jumps 200 pixels: only the camera's movement tells that it is the same person."""
+    tracks = {}
+    for jump in (0, 200):
+        tracker = Tracker(25)
+        for n in range(20):
+            shift = 200 if n >= 10 else 0
+            motion = np.eye(3)
+            motion[0, 2] = jump if n == 10 else 0
+            box = np.array([[300.0 + shift, 200, 340 + shift, 300]])
+            seen = Seen(np.zeros((0, 5)), box, motion)
+            tracker.update(n, np.zeros((720, 1280, 3), np.uint8), FrameBoxes(box, np.array([0.9]), np.array([0]), np.zeros((0, 3)), seen))
+        tracks[jump] = len(np.unique(tracker.people().track))
+    assert tracks == {0: 2, 200: 1}
+
+
+def test_only_a_few_pictures_are_held_at_once():
+    """The steps run side by side. When the last one is slow, reading must wait, or a whole match ends up in memory."""
+    read = []
+
+    class Endless:
+        start, stop, step, fps = 0, 1000, 1, 25.0
+
+        def frames(self):
+            for n in range(self.stop):
+                read.append(n)
+                yield n, np.zeros((36, 64, 3), np.uint8)
+
+    empty = FrameBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), np.zeros((0, 3)))
+    results = ahead(detect(Endless(), lambda images, moves: [empty] * len(images), Motion()))
+    for _ in range(20):
+        next(results)
+    time.sleep(0.5)  # time enough to read far too much
+    held = len(read) - 20
+    results.close()
+    assert held <= 40

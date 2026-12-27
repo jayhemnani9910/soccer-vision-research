@@ -19,6 +19,7 @@ Project page: https://jayhemnani9910.github.io/soccer-vision-research/ (a render
 soccer-vision analyze match.mp4 -o out                          # a file
 soccer-vision analyze "https://www.youtube.com/watch?v=..." -o out   # a link
 soccer-vision analyze match.mp4 -o out --start 600 --duration 60     # one minute of it
+soccer-vision analyze match.mp4 -o out --quick                  # faster, finds the ball less often
 soccer-vision show out                                          # the summary again
 soccer-vision events out --type shot --team A                   # list events
 soccer-vision export out                                        # CSV files
@@ -30,13 +31,39 @@ The folder then holds:
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
 
-You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. On a laptop with an RTX 3070, a 4 minute video took about 14 minutes.
+You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow.
+
+Measured on a laptop with an RTX 3070 (8 GB):
+
+| | Normal | `--quick` |
+|---|---|---|
+| 4 minutes of video | 6 min 10 s | 3 min 39 s |
+| 95 minutes of video | 2 h 21 min | not measured |
+
+The long one used at most 3.3 GB of memory and 3.2 GB of disk, nearly all of it for the annotated video. It was stopped by force on the way and went on where it was. Such a run is saved every five minutes of video.
 
 ## What to expect
 
 Use footage from one main camera high beside the pitch, as on TV. Then:
 
-Scores on labelled match clips are being measured and will be listed here.
+These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them and only checked on the other 9, so trust the middle column most.
+
+| | All 28 clips | The 9 only checked | `--quick`, all 28 |
+|---|---|---|---|
+| People found | 93% | 93% | 92% |
+| Boxes that are really a person | 95% | 95% | 96% |
+| Right role (player, goalkeeper, referee) | 98% | 98% | 98% |
+| Right team | 97% | 97% | 96% |
+| Following a person (HOTA, 0 to 1) | 0.62 | 0.60 | 0.61 |
+| Ball found | 74% | 63% | 65% |
+| Ball in the right spot when shown | 88% | 83% | 87% |
+| People given a place on the pitch | 98% | 100% | 98% |
+| Error of that place, middle value | 0.6 m | 0.6 m | 0.6 m |
+| Labelled passes found | 51 of 60 | 12 of 14 | 49 of 60 |
+
+Clips differ a lot: the ball was found in 39% to 97% of its frames. It also reports passes that are not in the labels: 140 in all, for the 60 labelled ones. Measure it yourself with `evaluation/score.py`.
+
+Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were right, while 312 were played.
 
 What it does not do:
 
@@ -51,7 +78,7 @@ What it does not do:
 1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. A yellow ball is noticed at the start and handled.
 2. BoT-SORT follows people from frame to frame, starting again at each camera cut.
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
-4. Shirt colours split the players into two teams. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place.
+4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place.
 5. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
 6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. Each goes to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 

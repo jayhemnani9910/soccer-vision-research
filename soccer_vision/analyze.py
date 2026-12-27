@@ -3,17 +3,17 @@
 import hashlib
 import pickle
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import torch
 
 from . import finder
-from .detect import Detector, detect, find_ball_colour
+from .detect import BATCH, Detector, detect, find_ball_colour
 from .match import Match, assemble
+from .motion import Motion
 from .pick import weigh
 from .pitch import PitchFinder, find_pitch
-from .spot import Spotter
+from .spot import HOP, QUICK_HOP, Spotter
 from .store import ANNOTATED, EXPORTED, save
 from .track import Tracker
 from .video import Clip, ahead, download, is_link, open_clip
@@ -22,12 +22,16 @@ from .weights import WEIGHTS, DownloadError, fetch
 
 PARTLY = "people and ball, partly"
 SAVE_EVERY_S = 300
+LONG = 5_000  # frames from which it pays to compile the networks for people and ball
+LONG_REST = 40_000  # the same for pitch and events: slower to compile, and used less
+WIDE = 2.5  # wider than any film or TV picture: a stitched panorama
+QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date
 CODE = {
-    "people and ball": ("video.py", "detect.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
-    "pitch": ("video.py", "ground.py", "pitch.py", "vendor/pnlcalib"),
-    "events": ("video.py", "spot.py", "vendor/tdeed"),
+    "people and ball": ("video.py", "detect.py", "yolo.py", "motion.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
+    "pitch": ("video.py", "ground.py", "pitch.py", "yolo.py", "vendor/pnlcalib"),
+    "events": ("video.py", "spot.py", "yolo.py", "vendor/tdeed"),
 }
 
 
@@ -45,18 +49,22 @@ def pick_device() -> str:
 
 
 def _follow(clip: Clip, detector, steps: "Steps"):
-    """People, cuts and ball candidates. A long video is saved now and then, at a cut, where tracks end anyway."""
+    """People, cuts and ball candidates. A long video is saved now and then."""
     find_ball_colour(clip, detector)
-    tracker, balls = Tracker(clip.rate), {}
+    tracker, balls, motion, last = Tracker(clip.rate), {}, Motion(), None
     first, saved = clip.start, steps.load(PARTLY)
     if saved:
-        first, balls, state = saved
-        tracker.go_on(state)
+        first, balls, tracker, motion = saved
         print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}")
-    for n, image, found in ahead(detect(replace(clip, start=first), detector)):
-        if tracker.starts_shot(n, image) and (n - first) / clip.fps >= SAVE_EVERY_S:
+    for n, image, found in ahead(detect(clip, detector, motion, first)):
+        tracker.starts_shot(n, image)
+        # the models look at a few frames at a time, and a run that goes on must make the same groups
+        if (n - first) / clip.fps >= SAVE_EVERY_S and (n - clip.start) // clip.step % BATCH == 0:
             first = n
-            steps.save(PARTLY, (n, balls, tracker.state()))
+            motion = Motion()  # the other one is already further ahead
+            motion(last)
+            steps.save(PARTLY, (n, balls, tracker, motion))
+        last = image
         tracker.update(n, image, found)
         balls[n] = found.seen
     return tracker.people(), tracker.cuts, balls
@@ -103,9 +111,11 @@ class Steps:
 
 
 def analyze(
-    source: str, out: Path, start_s: float = 0, duration_s: float | None = None, device: str | None = None
+    source: str, out: Path, start_s: float = 0, duration_s: float | None = None, device: str | None = None, quick: bool = False
 ) -> tuple[Match, Path]:
-    """Analyse a video file or link. Returns the match and the path of the saved database."""
+    """Analyse a video file or link. Returns the match and the path of the saved database.
+
+    `quick` looks at every second picture, leaves out the slowest ball model and looks for events half as often."""
     device = device or pick_device()
     out.mkdir(parents=True, exist_ok=True)
     video = download(source, out) if is_link(source) else Path(source)
@@ -113,9 +123,17 @@ def analyze(
         raise ValueError(f"No such file: {video}")
     if video.resolve().parent == out.resolve() and video.name in (ANNOTATED, f"part.{ANNOTATED}"):
         raise ValueError(f"{video} would be overwritten: use another output folder")
-    clip = open_clip(video, start_s, duration_s)
+    clip = open_clip(video, start_s, duration_s, QUICK_RATE if quick else 25)
     notes, without = [], []
+    if quick:
+        without.append("ball-heatmap")
+        notes.append("Quick mode: people and ball are found less often")
+    if clip.width > WIDE * clip.height:
+        notes.append("Very wide picture: people are small in it, and ball, pitch and events cannot be trusted. Cut out the part with the play first")
+        print(notes[-1])
     for name in finder.MODELS:
+        if name in without:
+            continue
         try:
             fetch(name)
         except DownloadError as e:
@@ -123,18 +141,20 @@ def analyze(
             notes.append(f"The ball is found less often: {e}")
             print(notes[-1])
     steps = Steps(out / "steps", clip, tuple(without))
-    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without)), steps))
+    frames = len(clip.numbers) if device != "cpu" else 0
+    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
+    moves = {n: seen.motion for n, seen in balls.items()}
     balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width))
-    fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device)))
+    fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_REST)))
     try:
-        hits = steps.run("events", lambda: Spotter(device)(clip))
+        hits = steps.run("events", lambda: Spotter(device, QUICK_HOP if quick else HOP, frames >= LONG_REST)(clip))
     except DownloadError as e:
         # its files come from places that can refuse a download; the rest is still worth having
         hits = []
         notes.append(f"No events: {e}")
         print(notes[-1])
-    match = assemble(clip, people, cuts, balls, fits, hits)
+    match = assemble(clip, people, cuts, balls, fits, hits, moves)
     if match.colours is None:
         notes.append("No teams: too few players were seen")
     if not fits:

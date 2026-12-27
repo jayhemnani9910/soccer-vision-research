@@ -18,6 +18,7 @@ LENGTH = 100  # frames the network looks at together
 PAD = 5  # black frames before the first one
 RATE = 12.5  # frames per second the network was trained on
 HOP = 25  # frames between windows
+QUICK_HOP = 50  # found 37 passes where 25 found 39
 SAME = 12  # frames within which two hits of one label count as the same event
 
 
@@ -36,12 +37,17 @@ def _gate_shift():
 
 
 class Spotter:
-    def __init__(self, device: str):
-        self.device = device
+    def __init__(self, device: str, hop: int = HOP, fast: bool = False):
+        """`fast` compiles the network, which only pays in a long video."""
+        self.device, self.hop = device, hop
         # the second head was for the authors' extra training data
         self.net = TDEED(_gate_shift(), [len(LABELS) + 1, 18], LENGTH)
         self.net.load_state_dict(torch.load(fetch("ball-actions"), map_location="cpu", weights_only=True))
         self.net.to(device).eval()
+        if fast:
+            from .yolo import compiled
+
+            self.net = compiled(self.net)
         self.mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(3, 1, 1)
         self.std = torch.tensor([0.229, 0.224, 0.225], device=device).view(3, 1, 1)
 
@@ -65,16 +71,16 @@ class Spotter:
 
     def _windows(self, clip: Clip, total: int):
         """Overlapping windows of small frames. The last one ends with the clip."""
-        black = torch.zeros((3, SIZE[1], SIZE[0]), dtype=torch.uint8)
+        black = torch.zeros((SIZE[1], SIZE[0], 3), dtype=torch.uint8)
         # the network was trained with at most a few black frames before the video starts
         window, start = deque([black] * PAD, maxlen=LENGTH), -PAD
-        since = HOP
+        since = self.hop
         for image in self._images(clip, total):
             if len(window) == LENGTH:
                 start += 1
             window.append(image)
             since += 1
-            if len(window) == LENGTH and since >= HOP:
+            if len(window) == LENGTH and since >= self.hop:
                 yield start, torch.stack(list(window))
                 since = 0
         if since:
@@ -85,15 +91,16 @@ class Spotter:
     def _images(self, clip: Clip, total: int):
         """Frames at the network's own rate, whatever the rate of the video."""
         wanted = 0
-        for n, image in with_progress(clip.frames(), clip):
+        every = int(clip.rate / RATE) if clip.rate % RATE == 0 else 1
+        for n, image in with_progress(ahead(clip.frames(every)), clip):
             while wanted < total and n - clip.start >= wanted * clip.fps / RATE - clip.step / 2:
                 small = cv2.cvtColor(cv2.resize(image, SIZE), cv2.COLOR_BGR2RGB)
-                yield torch.from_numpy(small).permute(2, 0, 1)
+                yield torch.from_numpy(small)
                 wanted += 1
 
     @torch.inference_mode()
     def _run(self, images: torch.Tensor) -> np.ndarray:
-        x = (images.to(self.device).float() / 255 - self.mean) / self.std
+        x = (images.to(self.device).permute(0, 3, 1, 2).float() / 255 - self.mean) / self.std
         with torch.autocast("cuda", enabled=self.device != "cpu"):
             classes, offsets = self.net(x[None])
         classes = classes[0].float().softmax(-1).cpu().numpy()

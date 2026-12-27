@@ -1,7 +1,7 @@
 """Geometry helpers for the camera fit. From PnLCalib (https://github.com/mguti97/PnLCalib), commit 42088864170f.
 
 Copyright (C) 2024-2026 Marc Gutiérrez-Pérez. SPDX-License-Identifier: GPL-2.0-or-later
-Training and plotting code removed; the maths is unchanged.
+Training and plotting code removed; the maths is unchanged. clip_lines is line_plane_intersection for arrays.
 """
 
 import cv2
@@ -15,26 +15,6 @@ def plane_from_P(P, cam_pos, principal_point):
 
     if not any(np.isnan(P.flatten())):
         H = np.delete(P, 2, axis=1)
-        pp = np.array([principal_point[0], principal_point[1], 1.])
-
-        if is_invertible(H):
-            pp_proj = np.linalg.inv(H) @ pp
-        else:
-            pp_proj = np.linalg.pinv(H) @ pp
-        pp_proj /= pp_proj[-1]
-        plane_vector = pp_proj - cam_pos
-
-        return plane_vector, cam_pos
-    else:
-        return None, None
-
-
-def plane_from_H(H, cam_pos, principal_point):
-    def is_invertible(a):
-        # return a.shape[0] == a.shape[1] and np.linalg.matrix_rank(a) == a.shape[0]
-        return np.linalg.cond(a) < 1 / np.finfo(a.dtype).eps
-
-    if not any(np.isnan(H.flatten())):
         pp = np.array([principal_point[0], principal_point[1], 1.])
 
         if is_invertible(H):
@@ -90,6 +70,17 @@ def line_plane_intersection(p1, p2, plane_normal, plane_point, epsilon=0.5):
             points_clipped.append(intersection_point)
 
     return points_clipped
+
+
+def clip_lines(p1, p2, plane_normal, plane_point, epsilon=0.5):
+    """line_plane_intersection for many lines at once: the ends of each, moved to the plane when only that end is behind it."""
+    dist1, dist2 = (p1 - plane_point) @ plane_normal, (p2 - plane_point) @ plane_normal
+    line_dir = p2 - p1
+    denom = line_dir @ plane_normal
+    cut = ((dist1 > 0) != (dist2 > 0)) & ~np.isclose(denom, 0)
+    t = -dist1 / np.where(cut, denom, 1)
+    middle = p1 + t[:, None] * line_dir + epsilon * plane_normal / np.linalg.norm(plane_normal)
+    return np.where((cut & (dist1 <= 0))[:, None], middle, p1), np.where((cut & (dist2 <= 0))[:, None], middle, p2)
 
 
 def get_opt_vector(pos, rot):

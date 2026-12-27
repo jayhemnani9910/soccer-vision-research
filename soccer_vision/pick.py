@@ -1,5 +1,6 @@
 """How likely each ball candidate is the ball, from three models, its motion, and the people around it."""
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -111,7 +112,8 @@ def _chains(seen: list[Seen], shot: np.ndarray, scale: float):
     step = np.array([rescale @ one.motion @ np.linalg.inv(rescale) for one in seen]).reshape(-1, 3, 3)
     back = np.linalg.inv(step)
     chain, speed, still = (np.zeros((count, TOP), np.float32) for _ in range(3))
-    for a in range(0, count, BLOCK):
+
+    def follow(a: int) -> None:
         here = np.arange(a, min(a + BLOCK, count))
         around = {}  # distance in frames -> places of its candidates, moved to where the camera looks now
         for way in (-1, 1):
@@ -148,6 +150,9 @@ def _chains(seen: list[Seen], shot: np.ndarray, scale: float):
             chain[here, k] = np.where(used, total[row, best], 0)
             speed[here, k] = np.where(used, np.hypot(*guess[row, best].T), 0)
             still[here, k] = np.where(used, total[:, 0], 0)
+
+    with ThreadPoolExecutor() as threads:
+        list(threads.map(follow, range(0, count, BLOCK)))
     return chain, speed, still
 
 

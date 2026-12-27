@@ -6,7 +6,7 @@ from soccer_vision.ground import Fit, fill_between, steady, to_pitch
 from soccer_vision.match import assemble, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
-from soccer_vision.teams import GOALKEEPER, REFEREE, split_by_shirt, team_colours
+from soccer_vision.teams import GOALKEEPER, REFEREE, judge_shirts, split_by_shirt, team_colours
 
 
 def number_at(match, x, y):
@@ -229,16 +229,30 @@ def test_rejoin_needs_same_team_reach_and_no_cut():
     assert tracks(place=place * 10) == 2  # 40 m in one second
 
 
-def test_camera_is_filled_in_only_over_short_gaps_in_one_shot(clip):
-    moved = MATRIX + [[0, 0, 100], [0, 0, 0], [0, 0, 0]]
-    fits = {0: Fit(MATRIX, None, 1), 10: Fit(moved, None, 1), 100: Fit(MATRIX, None, 1)}
-    full = fill_between(fits, clip, [])
-    assert sorted(full) == [*range(11), 100]
-    assert to_pitch(full[5], np.array([[1010.0, 540]])) == pytest.approx(np.array([[0.0, 0]]))
-    assert sorted(fill_between(fits, clip, [5])) == [0, 10, 100]
+def test_camera_is_carried_along_close_to_a_fit_in_the_same_shot(clip):
+    """The camera swings one pixel a frame, then the other way: a straight line between the fits would be wrong."""
+    shift = [min(n, 40 - n) if n <= 40 else 0 for n in clip.numbers]
+    at = [np.array([[1, 0, s], [0, 1, 0], [0, 0, 1]]) for s in shift]
+    moves = {n: at[n] @ np.linalg.inv(at[n - 1]) for n in clip.numbers[1:]}
+    fits = {n: Fit(at[n] @ MATRIX, None, 1) for n in (0, 40, 199)}
+    full = fill_between(fits, clip, [], moves)
+    assert sorted(full) == [*range(91), *range(149, 200)]  # 2 seconds past the fits; the hole of 6.4 s stays
+    assert to_pitch(full[20], np.array([[980.0, 540]])) == pytest.approx(np.array([[0.0, 0]]), abs=1e-6)
+    # the fit at 40 says nothing about the shot before the cut
+    cut = fill_between({40: fits[40]}, clip, [30], moves)
+    assert sorted(cut) == [*range(30, 91)]
 
 
 def test_peaks_fade_their_neighbours():
     scores = np.zeros(100)
     scores[[20, 22, 60]] = 0.9, 0.8, 0.5
     assert [i for i, _ in peaks(scores, 12, 0.3)] == [20, 60]
+
+
+def test_a_blue_shirt_near_the_camera_is_no_referee():
+    """Far away grass dulls the blue. Near the camera it is far bluer than the team's average, and still the same shirt."""
+    colours = np.array([[116.0, 134, 97], [202, 127, 119]])
+    near, other_hue, black = [105.0, 152, 69], [105.0, 190, 170], [10.0, 128, 126]
+    shirts = people(person(0, 0, 0, colours[0]), person(1, 5, 0, near), person(2, 10, 0, other_hue), person(3, 15, 0, black))
+    odd, _ = judge_shirts(shirts, colours)
+    assert odd.tolist() == [False, False, True, True]

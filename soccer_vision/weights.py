@@ -29,6 +29,20 @@ WEIGHTS = {
         "Apache-2.0 on its page; built on Ultralytics YOLO26, which is AGPL-3.0",
         "https://huggingface.co/mobadam/football-player-detection",
     ),
+    "small-ball": Weight(
+        "yolov9-soccer-ball.pt",
+        "https://huggingface.co/acatorcini/yolov9-soccer-ball/resolve/b30df5abc9f3eda4a9d326d953be12b3541a14b4/v9b_best.pt",
+        "f953fd3114377265ed872de3d6ebe613647bc48aa858258a68ee1a19f4682b73",
+        "AGPL-3.0",
+        "https://huggingface.co/acatorcini/yolov9-soccer-ball",
+    ),
+    "ball-heatmap": Weight(
+        "wasb_soccer.pth.tar",
+        DRIVE + "1pg0MpMtKZ6ziYEr4oyfKYPOO3hjLw94l",
+        "d0369572807c2baf751880d6cdf3cce9fc6283fa8d153f18af6baf4e64d2646c",
+        "MIT, NTT Communications Corporation",
+        "https://github.com/nttcom/WASB-SBDT",
+    ),
     "pitch-points": Weight(
         "pnlcalib-SV_kp.pt",
         "https://github.com/mguti97/PnLCalib/releases/download/v1.0.0/SV_kp",

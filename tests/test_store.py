@@ -44,7 +44,7 @@ def test_show_and_events(result, capsys):
     assert cli.main(["events", str(result), "--type", "shot"]) == 0
     assert capsys.readouterr().out.startswith("00:06.0  shot")
     assert cli.main(["events", str(result), "--team", "B"]) == 0
-    assert capsys.readouterr().out == ""
+    assert capsys.readouterr() == ("", "no such events\n")
 
 
 def test_export(result):

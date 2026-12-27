@@ -21,6 +21,12 @@ def test_finished_step_is_not_run_again(video, tmp_path, monkeypatch):
     assert Steps(tmp_path / "s", open_clip(video, 1)).run("pitch", work) == 3
 
 
+def test_result_of_fewer_models_is_not_kept_for_all(video, tmp_path):
+    clip = open_clip(video)
+    assert Steps(tmp_path / "s", clip, ("small-ball",)).run("pitch", lambda: "less") == "less"
+    assert Steps(tmp_path / "s", clip).run("pitch", lambda: "all") == "all"
+
+
 def test_broken_step_file_is_done_again(video, tmp_path):
     steps = Steps(tmp_path / "s", open_clip(video))
     (tmp_path / "s" / "pitch.pkl").write_bytes(b"\x80")
@@ -62,6 +68,7 @@ def test_a_long_video_goes_on_from_the_last_saved_cut(video, tmp_path, monkeypat
             yield n, image, detector([image])[0]
 
     monkeypatch.setattr(analyze, "SAVE_EVERY_S", 0.5)
+    monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
     monkeypatch.setattr(CutFinder, "__call__", lambda self, image: seen[-1] in (25, 50) and len(seen) > 1)
     monkeypatch.setattr(analyze, "ahead", lambda items: items)
     monkeypatch.setattr(analyze, "detect", frames)

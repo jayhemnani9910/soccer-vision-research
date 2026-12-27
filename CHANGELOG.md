@@ -7,7 +7,8 @@ All notable changes to this project are documented here. The format is based on 
 ### Added
 
 - `soccer-vision`, one command line tool that finds players, ball, teams, pitch positions and ball events in a match video with ready-made models. Results go to SQLite, CSV and an annotated video.
-- `evaluation/score.py`, which scores the tool on labelled broadcast clips.
+- Three models look for the ball, and every candidate is weighed by its trail and the people around it. A yellow ball is found too.
+- `evaluation/score.py`, which scores the tool on labelled broadcast clips: people, roles, teams, ball, positions and passes.
 - Tests that need no model files, run in CI.
 - `yt/`: YouTube video analysis. Downloads a video, picks keyframes with OpenCV, asks a vision-language model (Qwen2-VL or OpenAI) to describe them, and stores the results in SQLite. `query_video.py` searches the database.
 - `yt/.env.example`, CONTRIBUTING.md, issue and PR templates.

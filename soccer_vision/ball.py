@@ -4,15 +4,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .track import People, rows_by
-
 LINK_S = 0.6  # a path may bridge a hole this long
 SPEED = 1.2  # fastest believable move, in frame widths per second (camera moves included)
 JUMP_COST = 0.5  # full-speed moves cost this much score
 HOLE_COST = 0.06  # per frame without a candidate
-SKY = 2.0  # this many person-heights above every head is still normal for a high ball
-SKY_COST = 0.4  # per person-height above that: street lamps and floodlights look like balls
 NEW_PATH_COST = 3.0  # starting somewhere else needs this much evidence
+LEAST = 0.02  # candidates less likely than this are not looked at
+SHOWN = 0.15  # mean score over a second below which the path is only a guess and is left out
 
 
 @dataclass
@@ -23,22 +21,9 @@ class BallPath:
     seen: np.ndarray  # False where the position is a straight line between two sightings
 
 
-def without_lamps(candidates: dict[int, np.ndarray], people: People) -> dict[int, np.ndarray]:
-    """Lower the score of candidates far above everyone, and drop those with nothing left."""
-    rows_at, kept = rows_by(people.frame), {}
-    for n, found in candidates.items():
-        if n in rows_at and len(found):
-            box = people.box[rows_at[n]]
-            up = (box[:, 1].min() - found[:, 1]) / np.median(box[:, 3] - box[:, 1])
-            score = found[:, 2] - SKY_COST * np.clip(up - SKY, 0, None)
-            found = np.column_stack([found[:, :2], score])[score > 0]
-        kept[n] = found
-    return kept
-
-
 def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: int, cuts: list[int]) -> BallPath:
     """Best-scoring path. `candidates` holds (x, y, score) rows per frame number."""
-    points = [(n, x, y, s) for n in sorted(candidates) for x, y, s in candidates[n]]
+    points = [(n, x, y, s) for n in sorted(candidates) for x, y, s in candidates[n] if s >= LEAST]
     if not points:
         return BallPath(np.zeros(0, int), np.zeros((0, 2)), np.zeros(0), np.zeros(0, bool))
     p = np.array(points)
@@ -72,7 +57,8 @@ def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: i
     while i >= 0:
         chain.append(i)
         i = back[i]
-    return _fill(p[chain[::-1]], linked_on[chain[::-1]], step)
+    path = _fill(p[chain[::-1]], linked_on[chain[::-1]], step)
+    return _sure(path, np.array(sorted(candidates)), cuts, round(fps / 2 / step) * step)
 
 
 def _fill(path: np.ndarray, linked: np.ndarray, step: int) -> BallPath:
@@ -91,3 +77,15 @@ def _fill(path: np.ndarray, linked: np.ndarray, step: int) -> BallPath:
         score.append(s)
         seen.append(True)
     return BallPath(np.array(frame), np.array(xy), np.array(score), np.array(seen))
+
+
+def _sure(path: BallPath, frames: np.ndarray, cuts: list[int], half: int) -> BallPath:
+    """Leave out stretches with little evidence: the mean score over a second, within the shot."""
+    shot = np.searchsorted(cuts, path.frame, side="right")
+    edges = np.array([frames[0], *cuts, frames[-1] + 1])
+    first = np.maximum(path.frame - half, edges[shot])
+    last = np.minimum(path.frame + half + 1, edges[shot + 1])  # not included
+    total = np.concatenate([[0], np.cumsum(path.score)])
+    evidence = total[np.searchsorted(path.frame, last)] - total[np.searchsorted(path.frame, first)]
+    keep = evidence >= SHOWN * (np.searchsorted(frames, last) - np.searchsorted(frames, first))
+    return BallPath(path.frame[keep], path.xy[keep], path.score[keep], path.seen[keep])

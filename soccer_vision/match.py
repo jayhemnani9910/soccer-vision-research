@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .ball import BallPath, ball_path, without_lamps
+from .ball import BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
 from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours, split_by_shirt, taken_for_referees, team_colours
@@ -24,6 +24,7 @@ KEEPER_ZONE = 18.0  # metres from the middle of the goal
 CLOSEST = 0.5  # a goalkeeper is the person closest to the goal at least this share of the time,
 CLOSEST_ALIKE = 0.8  # or this share, for this many seconds, when the shirt looks like a team's
 ALIKE_S = 2.0
+SAME_SHIRT = 8.0  # Lab distance between two looks at one shirt; 3 was measured
 SIDE_WINDOW_S = 120  # teams change ends at half-time, so only look this far around
 WIDE_PEOPLE = 6  # with fewer people in view it is a close-up, where events cannot be told
 SAME_MOMENT_S = 0.2  # two labels this close together are two names for one event
@@ -31,6 +32,8 @@ SAME_MOMENT_S = 0.2  # two labels this close together are two names for one even
 MIN_SCORE = 0.3  # the default of the network's author
 # The network also knows out, block, tackle and goal, but scores badly on them in its author's own test
 SHOWN = {"pass", "drive", "high pass", "header", "cross", "throw-in", "shot", "free kick"}
+PASSES = ("pass", "high pass", "cross")
+KICK_S = 0.08  # a pass is timed this exactly, and just after it the ball can be nearer to someone else
 
 
 @dataclass
@@ -69,7 +72,7 @@ def assemble(
     hits: "list[Hit]",
 ) -> Match:
     cameras = fill_between(steady(fits, cuts), clip, cuts)
-    ball = ball_path(without_lamps(candidates, people), clip.width, clip.fps, clip.step, cuts)
+    ball = ball_path(candidates, clip.width, clip.fps, clip.step, cuts)
     colours = team_colours(people, clip.fps)
     if len(people) and colours is not None:
         people, team = split_by_shirt(people, colours, clip.rate)
@@ -120,7 +123,7 @@ def _odd_roles(people, place, role, odd, rate):
         for end in (place[rows, 0] < 0, place[rows, 0] > 0):
             if end.any():
                 closest[rows[end][from_goal[rows[end]].argmin()]] = True
-    role, keepers = role.copy(), []
+    role, keepers, strays = role.copy(), [], []
     for t, rows in rows_by(people.track).items():
         rows = rows[np.isfinite(from_goal[rows])]
         if not len(rows):
@@ -134,16 +137,26 @@ def _odd_roles(people, place, role, odd, rate):
             keepers.append((odd[t], closest[rows].sum(), t, rows))
         elif odd[t] and role[t] == PLAYER:
             role[t] = REFEREE
+            strays.append((t, rows))
     # one goalkeeper at each end: first by a shirt of their own, then by who is closest to the goal most of the time
-    taken = {-1: set(), 1: set()}
+    taken, shirts = {-1: set(), 1: set()}, {-1: [], 1: []}
     for _, _, t, rows in sorted(keepers, key=lambda k: k[:2], reverse=True):
         frames = set(people.frame[rows].tolist())
-        end = taken[1 if np.median(place[rows, 0]) > 0 else -1]
-        if len(frames & end) <= MIN_TRACK_S * rate:
+        end = 1 if np.median(place[rows, 0]) > 0 else -1
+        if len(frames & taken[end]) <= MIN_TRACK_S * rate:
             role[t] = GOALKEEPER
-            end |= frames
+            taken[end] |= frames
+            shirts[end] += [np.nanmedian(people.shirt[rows], axis=0)] if odd[t] else []
         elif odd[t]:
             role[t] = REFEREE
+    # far from the goal, a goalkeeper is known by the shirt that was seen in it
+    for t, rows in strays:
+        frames, shirt = set(people.frame[rows].tolist()), np.nanmedian(people.shirt[rows], axis=0)
+        end = 1 if np.median(place[rows, 0]) > 0 else -1
+        same = any(np.linalg.norm(shirt - other) < SAME_SHIRT for other in shirts[end])
+        if same and len(frames & taken[end]) <= 2 * MIN_TRACK_S * rate:
+            role[t] = GOALKEEPER
+            taken[end] |= frames
     return role
 
 
@@ -239,7 +252,8 @@ def _events(match: Match, hits: "list[Hit]") -> list[Event]:
             continue
         taken.append(hit.time)
         # the last person at the ball up to that moment, looking back at most half a second
-        window = range(n, n - round(clip.fps / 2), -clip.step)
+        last = n - round(KICK_S * clip.rate) * clip.step if hit.label in PASSES else n
+        window = range(last, last - round(clip.fps / 2), -clip.step)
         player, team = next((match.holder[m] for m in window if m in match.holder), (-1, -1))
         x, y = _where(match, rows_at.get(n, []), player, ball_at.get(n))
         events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y)))

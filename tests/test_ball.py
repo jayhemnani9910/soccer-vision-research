@@ -1,7 +1,6 @@
 import numpy as np
-from conftest import RED, people, person
 
-from soccer_vision.ball import ball_path, without_lamps
+from soccer_vision.ball import ball_path
 
 
 def path(candidates, cuts=()):
@@ -45,9 +44,18 @@ def test_no_ball():
     assert len(path({}).frame) == 0
 
 
-def test_lamp_above_the_pitch_is_dropped():
-    crowd = people(*(person(i, 5 * i, 0, RED, frames=range(3)) for i in range(4)))
-    lamp, ball = (960, 40, 0.5), (980, 530, 0.3)
-    kept = without_lamps({0: np.array([lamp, ball]), 7: np.array([lamp])}, crowd)
-    assert kept[0].tolist() == [list(ball)]
-    assert len(kept[7]) == 1  # nobody in view, so nothing to compare with
+def test_a_guess_is_not_shown():
+    assert len(path({n: [(500, 500, 0.1)] for n in range(50)}).frame) == 0
+    # but one weak second does not break a good path
+    good = {n: [(500, 500, 0.6)] for n in range(100)} | {n: [(500, 500, 0.1)] for n in range(45, 55)}
+    assert len(path(good).frame) == 100
+
+
+def test_evidence_is_weighed_within_the_shot():
+    # as good at the ends of a clip as in the middle
+    assert len(path({n: [(500, 500, 0.2)] for n in range(100)}).frame) == 100
+    # a good shot does not lend its evidence to the next one
+    weak = {n: [(500, 500, 0.9 if n < 50 else 0.1)] for n in range(100)}
+    assert path(weak, cuts=[50]).frame.tolist() == list(range(50))
+    # half a second of ball in a long empty stretch is a guess
+    assert len(path({n: [(500, 500, 0.3)] if 40 <= n < 48 else [] for n in range(100)}).frame) == 0

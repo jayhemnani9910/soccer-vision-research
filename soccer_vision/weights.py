@@ -1,0 +1,102 @@
+"""The ready-made models this tool uses: where they come from, their licence, and a pinned hash.
+
+Nothing is redistributed. Each file is downloaded once, from its author, on first use.
+"""
+
+import hashlib
+import os
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+DRIVE = "https://drive.usercontent.google.com/download?export=download&confirm=t&id="
+
+
+@dataclass(frozen=True)
+class Weight:
+    file: str
+    url: str
+    sha256: str
+    licence: str
+    source: str
+
+
+WEIGHTS = {
+    "detector": Weight(
+        "football-yolo26l.pt",
+        "https://huggingface.co/mobadam/football-player-detection/resolve/a004ab8edffed6d80758e652fcae683881c7185d/player_detector.pt",
+        "05ee5d6c1ed37d92b0425a4d98cbb656bd71869860615590dbfaae913d75087f",
+        "Apache-2.0 on its page; built on Ultralytics YOLO26, which is AGPL-3.0",
+        "https://huggingface.co/mobadam/football-player-detection",
+    ),
+    "pitch-points": Weight(
+        "pnlcalib-SV_kp.pt",
+        "https://github.com/mguti97/PnLCalib/releases/download/v1.0.0/SV_kp",
+        "7ea78fa76aaf94976a8eca428d6e3c59697a93430cba1a4603e20284b61f5113",
+        "CC BY 4.0, Marc Gutiérrez-Pérez",
+        "https://github.com/mguti97/PnLCalib",
+    ),
+    "pitch-lines": Weight(
+        "pnlcalib-SV_lines.pt",
+        "https://github.com/mguti97/PnLCalib/releases/download/v1.0.0/SV_lines",
+        "d72f4ed71734a2e3df9fa084f666e9b8adaef21bf69bac8952d6d3f970ff7455",
+        "CC BY 4.0, Marc Gutiérrez-Pérez",
+        "https://github.com/mguti97/PnLCalib",
+    ),
+    "ball-actions": Weight(
+        "tdeed-SoccerNetBall_challenge2.pt",
+        DRIVE + "1uCWam8EhAXt3z6QQAfhRfzHITUcml438",
+        "8624c0a461ac32987a3f82807d1c73a2033c98378100544ec05421d7efb08763",
+        "linked from a GPL-3.0 repository; the weights have no licence note of their own",
+        "https://github.com/arturxe2/T-DEED",
+    ),
+    "match-events": Weight(
+        "tdeed-SoccerNet_big.pt",
+        DRIVE + "16xDauTBTWXLOi3hqg6OwZ8v6ZZEBKDZW",
+        "b9afdc3908ae1625a1241340b4d28de901f566fd370ed9cd82bb80903fe49e62",
+        "linked from a GPL-3.0 repository; the weights have no licence note of their own",
+        "https://github.com/arturxe2/T-DEED",
+    ),
+    # Code, not weights: a small layer that T-DEED adapted from a repository without a licence,
+    # so it is fetched like the weights and not copied into this repository.
+    "gate-shift": Weight(
+        "tdeed_gsf.py",
+        "https://raw.githubusercontent.com/arturxe2/T-DEED/d953b4de8a2ad941c565e1683c5b07255cbe644e/model/impl/gsf.py",
+        "e8e6e26f5ba446781cae82cd1162197c8bb7c36d0be97dae4d3730e0c6686733",
+        "from a GPL-3.0 repository, adapted from https://github.com/swathikirans/GSF, which has no licence",
+        "https://github.com/arturxe2/T-DEED",
+    ),
+}
+
+
+def cache_dir() -> Path:
+    if custom := os.environ.get("SOCCER_VISION_CACHE"):
+        return Path(custom)
+    return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "soccer-vision"
+
+
+def _sha256(path: Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def fetch(name: str) -> Path:
+    """Path to a model file, downloaded on first use and checked against its pinned hash."""
+    w = WEIGHTS[name]
+    path = cache_dir() / w.file
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_suffix(".part")
+        print(f"Downloading {w.file} from {w.source}")
+        try:
+            request = urllib.request.Request(w.url, headers={"User-Agent": "soccer-vision"})
+            with urllib.request.urlopen(request, timeout=60) as r, open(part, "wb") as f:
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+        except OSError as e:
+            raise RuntimeError(f"Could not download {w.file} ({e}). Get it from {w.source} and save it as {path}") from e
+        part.rename(path)
+    # .pt files are pickles, so a file that is not the one that was checked is never loaded
+    if _sha256(path) != w.sha256:
+        raise RuntimeError(f"{path} is not the expected file (wrong sha256). Delete it and try again.")
+    return path

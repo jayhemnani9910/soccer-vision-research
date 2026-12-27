@@ -1,0 +1,90 @@
+"""Reading video files, and fetching a link with yt-dlp."""
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Clip:
+    """The part of a video to work on. Frame numbers are always those of the whole file."""
+
+    path: str
+    width: int
+    height: int
+    fps: float
+    start: int
+    stop: int
+    step: int  # 50 and 60 fps video is read at every second frame
+
+    @property
+    def rate(self) -> float:
+        """Frames per second after skipping."""
+        return self.fps / self.step
+
+    @property
+    def numbers(self) -> range:
+        return range(self.start, self.stop, self.step)
+
+    def frames(self, every: int = 1) -> Iterator[tuple[int, np.ndarray]]:
+        """Yield (frame number, BGR image) for every `every`-th frame that is used."""
+        cap = cv2.VideoCapture(self.path)
+        try:
+            if self.start:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, self.start)
+            for n in range(self.start, self.stop):
+                if not cap.grab():
+                    return
+                if (n - self.start) % (self.step * every) == 0:
+                    ok, frame = cap.retrieve()
+                    if not ok:
+                        return
+                    yield n, frame
+        finally:
+            cap.release()
+
+
+def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = None) -> Clip:
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened():
+            raise ValueError(f"Cannot open {path} as a video")
+        ok, first = cap.read()
+        if not ok:
+            raise ValueError(f"{path} has no readable frames")
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    finally:
+        cap.release()
+    if not 1 <= fps <= 240:
+        raise ValueError(f"{path} reports {fps} frames per second, which cannot be right")
+    if total <= 0:
+        raise ValueError(f"{path} does not say how long it is; re-encode it with ffmpeg first")
+    start = round(start_s * fps)
+    stop = total if duration_s is None else min(total, start + round(duration_s * fps))
+    if start >= stop:
+        raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
+    height, width = first.shape[:2]
+    return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / 25)))
+
+
+def is_link(source: str) -> bool:
+    return source.startswith(("http://", "https://"))
+
+
+def download(url: str, folder: Path) -> Path:
+    """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
+    import yt_dlp
+
+    options = {
+        "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
+        # no sound is needed, and separate video streams go above 720p without merging
+        "format": "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]/best[height<=1080]/best",
+        "noplaylist": True,
+    }
+    with yt_dlp.YoutubeDL(options) as ydl:
+        info = ydl.extract_info(url, download=True)
+        return Path(ydl.prepare_filename(info))

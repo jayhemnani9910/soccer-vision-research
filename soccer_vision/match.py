@@ -33,6 +33,7 @@ MIN_SCORE = 0.3  # the default of the network's author
 # The network also knows out, block, tackle and goal, but scores badly on them in its author's own test
 SHOWN = {"pass", "drive", "high pass", "header", "cross", "throw-in", "shot", "free kick"}
 PASSES = ("pass", "high pass", "cross")
+HELD_S = 0.8  # how far back to look for who passed
 KICK_S = 0.08  # a pass is timed this exactly, and just after it the ball can be nearer to someone else
 
 
@@ -259,13 +260,23 @@ def _events(match: Match, hits: "list[Hit]") -> list[Event]:
         if any(abs(n - c) < clip.fps for c in match.cuts) or any(abs(hit.time - t) < SAME_MOMENT_S for t in taken):
             continue
         taken.append(hit.time)
-        # the last person at the ball up to that moment, looking back at most half a second
         last = n - round(KICK_S * clip.rate) * clip.step if hit.label in PASSES else n
-        window = range(last, last - round(clip.fps / 2), -clip.step)
-        player, team = next((match.holder[m] for m in window if m in match.holder), (-1, -1))
+        player, team = _kicker(match, last, hit.label in PASSES)
         x, y = _where(match, rows_at.get(n, []), player, ball_at.get(n))
         events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y)))
     return sorted(events, key=lambda e: e.time)
+
+
+def _kicker(match: Match, last: int, is_pass: bool) -> tuple[int, int]:
+    """(player, team) of who had the ball up to frame `last`: the last one there. For a pass, the team that had the
+    ball most in the time before it, as the ball often flies past someone else first."""
+    clip = match.clip
+    back = [match.holder[m] for m in range(last, last - round(clip.fps * (HELD_S if is_pass else 0.5)), -clip.step) if m in match.holder]
+    teams = [team for _, team in back if team >= 0]
+    if not is_pass or not teams:
+        return back[0] if back else (-1, -1)
+    team = max(teams, key=teams.count)  # the later one when equal
+    return next(((p, t) for p, t in back if t == team and p >= 0), (-1, team))
 
 
 def _where(match: Match, rows, player: int, ball: np.ndarray | None) -> np.ndarray:

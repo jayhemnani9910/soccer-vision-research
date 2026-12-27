@@ -5,7 +5,7 @@ import pytest
 from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
 
 from soccer_vision.ground import Fit, fill_between, steady, to_pitch
-from soccer_vision.match import assemble, crowded_share, frames_at_ball
+from soccer_vision.match import _kicker, assemble, crowded_share, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, REFEREE, judge_shirts, split_by_shirt, team_colours
@@ -273,3 +273,15 @@ def test_too_many_people_in_a_team_are_noticed(clip, fits):
     whites = [person(20 + i, 3 * i - 30, 15, WHITE) for i in range(8)]
     match = assemble(clip, people(*reds, *whites), [], {}, fits, [])
     assert crowded_share(match) == pytest.approx(0.25, abs=0.02)
+
+
+def test_a_pass_belongs_to_the_team_that_had_the_ball(clip, squad, fits):
+    """The ball flies past one man of the other side just as the pass is spotted."""
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.holder = {**{n: (4, 0) for n in range(80, 95)}, **{n: (9, 1) for n in range(95, 98)}, **{n: (-1, -1) for n in range(98, 101)}}
+    assert _kicker(match, 100, True) == (4, 0)
+    assert _kicker(match, 97, False) == (9, 1)  # anything else is done by whoever is there
+    match.holder = {99: (-1, 1)}
+    assert _kicker(match, 100, True) == (-1, 1)  # two of one team equally near
+    match.holder = {}
+    assert _kicker(match, 100, True) == (-1, -1)

@@ -147,13 +147,16 @@ def ahead(items: Iterator, size: int = 8) -> Iterator:
 def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:
     """Pass frames on, and say now and then how far along they are. Items start with the frame number."""
     began = last = time.monotonic()
+    first = None  # not the start of the clip when an earlier run did a part of it
     for item in frames:
+        first = item[0] if first is None else first
         yield item
         now = time.monotonic()
         if now - last >= every_s:
             last = now
-            done = (item[0] + clip.step - clip.start) / (clip.stop - clip.start)
-            print(f"  {done:.0%}, about {(now - began) * (1 - done) / done / 60:.0f} min left", flush=True)
+            at = item[0] + clip.step
+            left = (now - began) * max(clip.stop - at, 0) / (at - first)
+            print(f"  {(at - clip.start) / (clip.stop - clip.start):.0%}, about {left / 60:.0f} min left", flush=True)
 
 
 def is_link(source: str) -> bool:

@@ -83,6 +83,15 @@ def test_progress_says_how_far_along(video, capsys):
     assert lines[-1].startswith("  100%")
 
 
+def test_progress_counts_the_part_that_was_done_before(video, monkeypatch, capsys):
+    """A run that goes on at frame 50 of 75: a minute for the first 5 frames means 4 minutes for the other 20."""
+    clock = iter(range(0, 6000, 12))
+    monkeypatch.setattr("soccer_vision.video.time.monotonic", lambda: next(clock))
+    clip = open_clip(video)
+    list(with_progress(((n, None) for n in range(50, 75)), clip, every_s=60))
+    assert capsys.readouterr().out.splitlines()[0] == "  73%, about 4 min left"
+
+
 def test_a_pan_is_not_a_cut():
     wide = cv2.GaussianBlur(np.random.default_rng(0).integers(0, 255, (180, 900, 3), np.uint8), (0, 0), 6)
     wide = cv2.normalize(wide, None, 0, 255, cv2.NORM_MINMAX)

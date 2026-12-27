@@ -3,7 +3,6 @@
 import hashlib
 import pickle
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -56,7 +55,7 @@ def _follow(clip: Clip, detector, steps: "Steps"):
     if saved:
         first, balls, tracker, motion = saved
         print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}")
-    for n, image, found in ahead(detect(replace(clip, start=first), detector, motion)):
+    for n, image, found in ahead(detect(clip, detector, motion, first)):
         tracker.starts_shot(n, image)
         # the models look at a few frames at a time, and a run that goes on must make the same groups
         if (n - first) / clip.fps >= SAVE_EVERY_S and (n - clip.start) // clip.step % BATCH == 0:

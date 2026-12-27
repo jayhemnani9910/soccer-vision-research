@@ -1,5 +1,7 @@
 """Fit a camera to the pitch markings with PnLCalib."""
 
+from itertools import islice
+
 import cv2
 import numpy as np
 import torch
@@ -18,6 +20,7 @@ from .weights import fetch
 
 EVERY_S = 0.4  # seconds between fits; frames in between are interpolated
 MAX_ERROR_PX = 8.0  # how far the fitted markings may be from the seen ones, on a 1920 wide frame
+BATCH = 4
 KEYPOINT_MIN, LINE_MIN = 0.3434, 0.7867  # PnLCalib's own thresholds
 
 
@@ -45,7 +48,8 @@ def _config(outputs: int) -> dict:
 def _load(name: str, outputs: int, keypoints: bool, device: str) -> torch.nn.Module:
     net = HighResolutionNet(_config(outputs), keypoints=keypoints)
     net.load_state_dict(torch.load(fetch(name), map_location="cpu", weights_only=True))
-    return net.to(device).eval()
+    net = net.to(device).eval()
+    return net if device == "cpu" else net.half()
 
 
 class PitchFinder:
@@ -55,17 +59,19 @@ class PitchFinder:
         self.lines = _load("pitch-lines", 24, False, device)
 
     @torch.inference_mode()
-    def __call__(self, image: np.ndarray) -> Fit | None:
-        """The camera fit, or None when the markings do not fix the camera."""
-        rgb = cv2.cvtColor(cv2.resize(image, (960, 540), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
-        x = torch.from_numpy(rgb).to(self.device).permute(2, 0, 1)[None].float() / 255
-        with torch.autocast("cuda", enabled=self.device != "cpu"):
-            points, lines = self.points(x), self.lines(x)
-        points = get_keypoints_from_heatmap_batch_maxpool(points[:, :-1].float())
-        lines = get_keypoints_from_heatmap_batch_maxpool_l(lines[:, :-1].float())
+    def markings(self, images: list[np.ndarray]) -> list[tuple[dict, dict]]:
+        """The points and lines of the pitch seen in each picture, from 0 to 1."""
+        small = [cv2.cvtColor(cv2.resize(i, (960, 540), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB) for i in images]
+        x = torch.from_numpy(np.stack(small)).to(self.device).permute(0, 3, 1, 2)
+        x = (x.float() if self.device == "cpu" else x.half()) / 255
+        points = get_keypoints_from_heatmap_batch_maxpool(self.points(x)[:, :-1].float())
+        lines = get_keypoints_from_heatmap_batch_maxpool_l(self.lines(x)[:, :-1].float())
         points, lines = coords_to_dict(points, KEYPOINT_MIN), coords_to_dict(lines, LINE_MIN)
-        points, lines = complete_keypoints(points[0], lines[0], w=960, h=540, normalize=True)
-        height, width = image.shape[:2]
+        return [complete_keypoints(p, q, w=960, h=540, normalize=True) for p, q in zip(points, lines)]
+
+    @staticmethod
+    def fit(points: dict, lines: dict, width: int, height: int) -> Fit | None:
+        """The camera fit, or None when the markings do not fix the camera."""
         fit = FramebyFrameCalib(iwidth=width, iheight=height, denormalize=True)
         fit.update(points, lines)
         found = fit.heuristic_voting(refine_lines=True)
@@ -92,5 +98,12 @@ def _ground_matrix(camera: dict) -> np.ndarray | None:
 def find_pitch(clip: Clip, finder: PitchFinder) -> dict[int, Fit]:
     """Camera fits for every few frames; frames without a good fit are left out."""
     every = max(1, round(EVERY_S * clip.rate))
-    fits = {n: finder(image) for n, image in with_progress(ahead(clip.frames(every)), clip)}
+
+    def seen():
+        frames = ahead(clip.frames(every))
+        while batch := list(islice(frames, BATCH)):
+            yield from zip([n for n, _ in batch], finder.markings([image for _, image in batch]))
+
+    # the models and the maths overlap: one needs the graphics card, the other the processor
+    fits = {n: finder.fit(*found, clip.width, clip.height) for n, found in with_progress(ahead(seen()), clip)}
     return {n: f for n, f in fits.items() if f is not None}

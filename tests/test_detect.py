@@ -2,6 +2,8 @@ import numpy as np
 import pytest
 
 from soccer_vision.detect import FrameBoxes, find_ball_colour, yellow_to_white
+from soccer_vision.pick import Seen
+from soccer_vision.track import Tracker
 from soccer_vision.video import open_clip, samples
 
 
@@ -32,3 +34,19 @@ def test_repaints_only_for_a_yellow_ball(video, plain, repainted, expected):
 def test_samples_are_spread(video):
     assert len(list(samples(open_clip(video), 5))) == 5
     assert len(list(samples(open_clip(video, 0, 0.12), 40))) == 3
+
+
+def test_a_track_goes_on_when_the_camera_swings():
+    """The picture jumps 200 pixels: only the camera's movement tells that it is the same person."""
+    tracks = {}
+    for jump in (0, 200):
+        tracker = Tracker(25)
+        for n in range(20):
+            shift = 200 if n >= 10 else 0
+            motion = np.eye(3)
+            motion[0, 2] = jump if n == 10 else 0
+            box = np.array([[300.0 + shift, 200, 340 + shift, 300]])
+            seen = Seen(np.zeros((0, 5)), box, motion)
+            tracker.update(n, np.zeros((720, 1280, 3), np.uint8), FrameBoxes(box, np.array([0.9]), np.array([0]), np.zeros((0, 3)), seen))
+        tracks[jump] = len(np.unique(tracker.people().track))
+    assert tracks == {0: 2, 200: 1}

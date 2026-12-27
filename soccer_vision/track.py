@@ -116,26 +116,16 @@ class Tracker:
             track_activation_threshold=0.5,
             high_conf_det_threshold=0.4,
             minimum_iou_threshold_first_assoc=0.1,
-            cmc_downscale=3,  # a third faster than 2 and just as good on labelled clips; 4 is worse
+            enable_cmc=False,  # the ball models need the camera's movement too, so it comes with each frame
         )
 
-    def starts_shot(self, n: int, image: np.ndarray) -> bool:
+    def starts_shot(self, n: int, image: np.ndarray) -> None:
         """Call for every frame, before update. After a cut everyone gets a new track."""
-        if not self.is_cut(image):
-            return False
-        # nobody can be followed through a cut
-        self.cuts.append(n)
-        self.first_id = self.next_id
-        self._restart()
-        return True
-
-    def state(self) -> tuple:
-        """All there is to keep at the start of a shot."""
-        return self.blocks, self.grass, self.cuts, self.next_id
-
-    def go_on(self, state: tuple) -> None:
-        self.blocks, self.grass, self.cuts, self.next_id = state
-        self.first_id = self.next_id
+        if self.is_cut(image):
+            # nobody can be followed through a cut
+            self.cuts.append(n)
+            self.first_id = self.next_id
+            self._restart()
 
     def update(self, n: int, image: np.ndarray, found: FrameBoxes) -> None:
         import supervision as sv
@@ -143,7 +133,7 @@ class Tracker:
         people = sv.Detections(
             xyxy=found.boxes.astype(np.float32), confidence=found.scores.astype(np.float32), class_id=found.roles
         )
-        people = self.tracker.update(people, image)
+        people = self.tracker.update(people, cmc_transform=found.seen.motion[:2])
         keep = people.tracker_id >= 0
         if not keep.any():
             return

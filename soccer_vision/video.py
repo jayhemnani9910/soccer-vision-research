@@ -78,7 +78,8 @@ def samples(clip: Clip, count: int) -> Iterator[np.ndarray]:
         cap.release()
 
 
-def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = None) -> Clip:
+def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = None, rate: float = 25) -> Clip:
+    """`rate` is about how many frames a second to use. Slower video is used whole."""
     if not (math.isfinite(start_s) and start_s >= 0):
         raise ValueError("The start must be 0 or more seconds")
     if duration_s is not None and not (math.isfinite(duration_s) and duration_s > 0):
@@ -103,7 +104,7 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
     if start >= stop:
         raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
     height, width = first.shape[:2]
-    return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / 25)))
+    return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / rate)))
 
 
 def ahead(items: Iterator, size: int = 8) -> Iterator:

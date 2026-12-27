@@ -16,7 +16,7 @@ def _analyze(args) -> None:
     from .store import ANNOTATED
 
     out = Path(args.out)
-    match, path = analyze(args.source, out, args.start, args.duration, args.device)
+    match, path = analyze(args.source, out, args.start, args.duration, args.device, args.quick)
     if not args.no_video:
         print("drawing ...", flush=True)
         draw(match, out / ANNOTATED)
@@ -92,6 +92,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--start", type=float, default=0, metavar="S", help="start this many seconds in")
     p.add_argument("--duration", type=float, metavar="S", help="stop after this many seconds")
     p.add_argument("--device", help="cuda:0 or cpu (default: the graphics card if there is one)")
+    p.add_argument("--quick", action="store_true", help="faster, but finds people and ball less often")
     p.add_argument("--no-video", action="store_true", help="do not write annotated.mp4")
     p.set_defaults(run=_analyze)
 

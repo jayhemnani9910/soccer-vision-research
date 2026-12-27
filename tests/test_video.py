@@ -56,6 +56,7 @@ def test_fast_video_is_read_at_every_second_frame(tmp_path):
     clip = open_clip(path)
     assert clip.rate == 25
     assert [n for n, _ in clip.frames()] == list(range(0, 20, 2))
+    assert open_clip(path, rate=12.5).rate == 12.5
 
 
 def test_not_a_video(tmp_path):

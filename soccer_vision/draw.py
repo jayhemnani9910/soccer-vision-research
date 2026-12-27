@@ -3,6 +3,7 @@
 import bisect
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import cv2
@@ -20,10 +21,18 @@ EVENT_S = 1.5  # how long an event stays on screen
 MAP_SCALE = 3  # pixels per metre on the small pitch
 
 
-def _has_x264() -> bool:
+ENCODERS = (
+    ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "26"],  # on the graphics card, twice as fast
+    ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"],
+)
+
+
+def _encoder() -> list[str] | None:
+    """The first encoder that really works here: ffmpeg also lists those the computer has no hardware for."""
     if not shutil.which("ffmpeg"):
-        return False
-    return "libx264" in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+        return None
+    trial = ["ffmpeg", "-v", "quiet", "-f", "lavfi", "-i", "color=s=320x180:d=0.1", "-pix_fmt", "yuv420p"]
+    return next((e for e in ENCODERS if not subprocess.run([*trial, *e, "-f", "null", "-"]).returncode), None)
 
 
 class Writer:
@@ -31,10 +40,11 @@ class Writer:
 
     def __init__(self, path: Path, width: int, height: int, fps: float):
         self.path, self.process, self.video = path, None, None
-        if _has_x264():
+        encoder = _encoder()
+        if encoder:
             command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}"]
-            command += ["-r", f"{fps}", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264"]
-            command += ["-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
+            command += ["-r", f"{fps}", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *encoder]
+            command += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE)
         else:
             self.video = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
@@ -43,7 +53,7 @@ class Writer:
 
     def write(self, image: np.ndarray) -> None:
         if self.process:
-            self.process.stdin.write(image.tobytes())
+            self.process.stdin.write(memoryview(np.ascontiguousarray(image)).cast("B"))
         else:
             self.video.write(image)
 
@@ -84,6 +94,18 @@ def _empty_map() -> np.ndarray:
 
 
 def draw(match: Match, path: Path) -> None:
+    part = path.with_name("part." + path.name)
+    writer = Writer(part, match.clip.width, match.clip.height, match.clip.rate)
+    try:
+        # reading, drawing and writing overlap
+        for image in ahead(_drawn(match)):
+            writer.write(image)
+    finally:
+        writer.close()
+    part.replace(path)
+
+
+def _drawn(match: Match) -> Iterator[np.ndarray]:
     clip, people = match.clip, match.people
     colours = team_colours(match)
     rows_at, feet = rows_by(people.frame), people.feet
@@ -91,55 +113,49 @@ def draw(match: Match, path: Path) -> None:
     ball_at = {n: i for i, n in enumerate(match.ball.frame.tolist())}
     empty = _empty_map()
     size = clip.width / 1920
-    part = path.with_name("part." + path.name)
-    writer = Writer(part, clip.width, clip.height, clip.rate)
-    try:
-        for n, image in with_progress(ahead(clip.frames()), clip):
-            small = empty.copy()
-            on_map = False
+    for n, image in with_progress(ahead(clip.frames()), clip):
+        small = empty.copy()
+        on_map = False
 
-            def dot(place, colour, radius):
-                if np.isnan(place[0]):
-                    return False
-                x, y = ((place + [LENGTH / 2 + 3, WIDTH / 2 + 3]) * MAP_SCALE).round()
-                if not (0 <= x < small.shape[1] and 0 <= y < small.shape[0]):
-                    return False
-                cv2.circle(small, (int(x), int(y)), radius + 1, BLACK, -1, cv2.LINE_AA)
-                cv2.circle(small, (int(x), int(y)), radius, colour, -1, cv2.LINE_AA)
-                return True
+        def dot(place, colour, radius):
+            if np.isnan(place[0]):
+                return False
+            x, y = ((place + [LENGTH / 2 + 3, WIDTH / 2 + 3]) * MAP_SCALE).round()
+            if not (0 <= x < small.shape[1] and 0 <= y < small.shape[0]):
+                return False
+            cv2.circle(small, (int(x), int(y)), radius + 1, BLACK, -1, cv2.LINE_AA)
+            cv2.circle(small, (int(x), int(y)), radius, colour, -1, cv2.LINE_AA)
+            return True
 
-            for r in rows_at.get(n, ()):
-                who = people.track[r]
-                team = match.team[who]
-                colour = YELLOW if match.role[who] == REFEREE else colours[team] if team >= 0 else GREY
-                x, y = feet[r].round().astype(int).tolist()
-                width = int((people.box[r, 2] - people.box[r, 0]) * 0.7)
-                for shade, thick in ((BLACK, 5), (colour, 3)):
-                    cv2.ellipse(image, (x, y), (width, width // 3), 0, -30, 210, shade, max(1, round(thick * size)), cv2.LINE_AA)
-                name = "ref" if match.role[who] == REFEREE else f"{team_name(team) or '?'}{who}"
-                _text(image, name, (x - width // 2, y + round(26 * size)), 0.6 * size, WHITE)
-                on_map |= dot(match.place[r], colour, 4)
-            if n in ball_at:
-                i = ball_at[n]
-                x, y = match.ball.xy[i].round().astype(int).tolist()
-                # hollow when the ball was not seen in this frame but filled in
-                cv2.circle(image, (x, y), round(14 * size), YELLOW, max(1, round(3 * size)), cv2.LINE_AA)
-                if match.ball.seen[i]:
-                    cv2.drawMarker(image, (x, y - round(28 * size)), YELLOW, cv2.MARKER_TRIANGLE_DOWN, round(16 * size), 3)
-                on_map |= dot(match.ball_place[i], YELLOW, 2)
-            now = n / clip.fps
-            recent = match.events[bisect.bisect_right(times, now - EVENT_S) : bisect.bisect_right(times, now)]
-            for k, e in enumerate(recent):
-                who = f" {team_name(e.team) or ''}{e.player if e.player >= 0 else ''}".rstrip()
-                _text(image, f"{e.label}{who}", (round(40 * size), round((70 + 50 * k) * size)), 1.3 * size, WHITE)
-            if on_map:
-                scale = clip.width * 0.2 / small.shape[1]
-                small = cv2.resize(small, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-                h, w = small.shape[:2]
-                top, left = clip.height - h - round(20 * size), (clip.width - w) // 2
-                if top >= 0:
-                    image[top : top + h, left : left + w] = small
-            writer.write(image)
-    finally:
-        writer.close()
-    part.replace(path)
+        for r in rows_at.get(n, ()):
+            who = people.track[r]
+            team = match.team[who]
+            colour = YELLOW if match.role[who] == REFEREE else colours[team] if team >= 0 else GREY
+            x, y = feet[r].round().astype(int).tolist()
+            width = int((people.box[r, 2] - people.box[r, 0]) * 0.7)
+            for shade, thick in ((BLACK, 5), (colour, 3)):
+                cv2.ellipse(image, (x, y), (width, width // 3), 0, -30, 210, shade, max(1, round(thick * size)), cv2.LINE_AA)
+            name = "ref" if match.role[who] == REFEREE else f"{team_name(team) or '?'}{who}"
+            _text(image, name, (x - width // 2, y + round(26 * size)), 0.6 * size, WHITE)
+            on_map |= dot(match.place[r], colour, 4)
+        if n in ball_at:
+            i = ball_at[n]
+            x, y = match.ball.xy[i].round().astype(int).tolist()
+            # hollow when the ball was not seen in this frame but filled in
+            cv2.circle(image, (x, y), round(14 * size), YELLOW, max(1, round(3 * size)), cv2.LINE_AA)
+            if match.ball.seen[i]:
+                cv2.drawMarker(image, (x, y - round(28 * size)), YELLOW, cv2.MARKER_TRIANGLE_DOWN, round(16 * size), 3)
+            on_map |= dot(match.ball_place[i], YELLOW, 2)
+        now = n / clip.fps
+        recent = match.events[bisect.bisect_right(times, now - EVENT_S) : bisect.bisect_right(times, now)]
+        for k, e in enumerate(recent):
+            who = f" {team_name(e.team) or ''}{e.player if e.player >= 0 else ''}".rstrip()
+            _text(image, f"{e.label}{who}", (round(40 * size), round((70 + 50 * k) * size)), 1.3 * size, WHITE)
+        if on_map:
+            scale = clip.width * 0.2 / small.shape[1]
+            small = cv2.resize(small, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            h, w = small.shape[:2]
+            top, left = clip.height - h - round(20 * size), (clip.width - w) // 2
+            if top >= 0:
+                image[top : top + h, left : left + w] = small
+        yield image

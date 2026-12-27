@@ -22,10 +22,11 @@ from .weights import WEIGHTS, DownloadError, fetch
 
 PARTLY = "people and ball, partly"
 SAVE_EVERY_S = 300
+QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date
 CODE = {
-    "people and ball": ("video.py", "detect.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
+    "people and ball": ("video.py", "detect.py", "yolo.py", "motion.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
     "pitch": ("video.py", "ground.py", "pitch.py", "vendor/pnlcalib"),
     "events": ("video.py", "spot.py", "vendor/tdeed"),
 }
@@ -45,18 +46,18 @@ def pick_device() -> str:
 
 
 def _follow(clip: Clip, detector, steps: "Steps"):
-    """People, cuts and ball candidates. A long video is saved now and then, at a cut, where tracks end anyway."""
+    """People, cuts and ball candidates. A long video is saved now and then."""
     find_ball_colour(clip, detector)
     tracker, balls = Tracker(clip.rate), {}
     first, saved = clip.start, steps.load(PARTLY)
     if saved:
-        first, balls, state = saved
-        tracker.go_on(state)
+        first, balls, tracker = saved
         print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}")
     for n, image, found in ahead(detect(replace(clip, start=first), detector)):
-        if tracker.starts_shot(n, image) and (n - first) / clip.fps >= SAVE_EVERY_S:
+        tracker.starts_shot(n, image)
+        if (n - first) / clip.fps >= SAVE_EVERY_S:
             first = n
-            steps.save(PARTLY, (n, balls, tracker.state()))
+            steps.save(PARTLY, (n, balls, tracker))
         tracker.update(n, image, found)
         balls[n] = found.seen
     return tracker.people(), tracker.cuts, balls
@@ -103,9 +104,11 @@ class Steps:
 
 
 def analyze(
-    source: str, out: Path, start_s: float = 0, duration_s: float | None = None, device: str | None = None
+    source: str, out: Path, start_s: float = 0, duration_s: float | None = None, device: str | None = None, quick: bool = False
 ) -> tuple[Match, Path]:
-    """Analyse a video file or link. Returns the match and the path of the saved database."""
+    """Analyse a video file or link. Returns the match and the path of the saved database.
+
+    `quick` looks at every second picture and leaves out the slowest ball model."""
     device = device or pick_device()
     out.mkdir(parents=True, exist_ok=True)
     video = download(source, out) if is_link(source) else Path(source)
@@ -113,9 +116,14 @@ def analyze(
         raise ValueError(f"No such file: {video}")
     if video.resolve().parent == out.resolve() and video.name in (ANNOTATED, f"part.{ANNOTATED}"):
         raise ValueError(f"{video} would be overwritten: use another output folder")
-    clip = open_clip(video, start_s, duration_s)
+    clip = open_clip(video, start_s, duration_s, QUICK_RATE if quick else 25)
     notes, without = [], []
+    if quick:
+        without.append("ball-heatmap")
+        notes.append("Quick mode: people and ball are found less often")
     for name in finder.MODELS:
+        if name in without:
+            continue
         try:
             fetch(name)
         except DownloadError as e:

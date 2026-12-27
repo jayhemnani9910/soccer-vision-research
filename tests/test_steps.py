@@ -6,6 +6,7 @@ import pytest
 from soccer_vision import analyze, weights
 from soccer_vision.analyze import Steps
 from soccer_vision.detect import FrameBoxes
+from soccer_vision.pick import Seen
 from soccer_vision.track import CutFinder
 from soccer_vision.video import open_clip
 
@@ -52,12 +53,13 @@ def test_model_file_must_match_its_hash(monkeypatch, tmp_path):
     assert weights.fetch("x") == tmp_path / "x.pt"
 
 
-def test_a_long_video_goes_on_from_the_last_saved_cut(video, tmp_path, monkeypatch):
-    """Stopped in the third shot: the next run starts there and ends with the same result."""
+def test_a_long_video_goes_on_where_it_was_saved(video, tmp_path, monkeypatch):
+    """Saved in the middle of a shot too: the next run starts there and ends with the same result."""
     clip, seen = open_clip(video), []
 
     def detector(images):
-        one = FrameBoxes(np.array([[10.0, 10, 40, 90]]), np.array([0.9]), np.array([0]), np.array([[5.0, 5, 0.5]]))
+        nothing = Seen(np.zeros((0, 5)), np.zeros((0, 4)), np.eye(3))
+        one = FrameBoxes(np.array([[10.0, 10, 40, 90]]), np.array([0.9]), np.array([0]), np.array([[5.0, 5, 0.5]]), nothing)
         return [one for _ in images]
 
     def frames(clip, detector, stop_at=None):
@@ -67,9 +69,9 @@ def test_a_long_video_goes_on_from_the_last_saved_cut(video, tmp_path, monkeypat
             seen.append(n)
             yield n, image, detector([image])[0]
 
-    monkeypatch.setattr(analyze, "SAVE_EVERY_S", 0.5)
+    monkeypatch.setattr(analyze, "SAVE_EVERY_S", 0.8)
     monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
-    monkeypatch.setattr(CutFinder, "__call__", lambda self, image: seen[-1] in (25, 50) and len(seen) > 1)
+    monkeypatch.setattr(CutFinder, "__call__", lambda self, image: seen[-1] == 25 and len(seen) > 1)
     monkeypatch.setattr(analyze, "ahead", lambda items: items)
     monkeypatch.setattr(analyze, "detect", frames)
     whole = analyze._follow(clip, detector, Steps(tmp_path / "a", clip))
@@ -79,8 +81,8 @@ def test_a_long_video_goes_on_from_the_last_saved_cut(video, tmp_path, monkeypat
     seen.clear()
     monkeypatch.setattr(analyze, "detect", frames)
     again = analyze._follow(clip, detector, Steps(tmp_path / "b", clip))
-    assert seen[0] == 50
-    assert again[1] == whole[1] == [25, 50]
+    assert seen[0] == 40
+    assert again[1] == whole[1] == [25]
     assert again[2].keys() == whole[2].keys()
     for field in ("frame", "track", "box"):
         assert np.array_equal(getattr(again[0], field), getattr(whole[0], field))

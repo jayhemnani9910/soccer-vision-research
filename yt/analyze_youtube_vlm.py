@@ -12,6 +12,7 @@ from typing import List, Optional, Dict, Any, Tuple
 from pathlib import Path
 
 import yt_dlp
+from PIL import Image
 
 # Optional LLM backends
 try:
@@ -176,52 +177,31 @@ class Qwen2VLBackend:
     def __init__(self, model_id: str):
         if not HAS_QWEN:
             raise RuntimeError("transformers/accelerate not installed")
-        self.processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+        self.processor = AutoProcessor.from_pretrained(model_id)
         self.model = Qwen2VLForConditionalGeneration.from_pretrained(
             model_id,
             torch_dtype="auto",
-            device_map="auto",
-            trust_remote_code=True
+            device_map="auto"
         )
 
     def chat(self, messages: List[Dict[str, Any]], max_new_tokens: int = 1024) -> str:
         """
-        messages: [{'role': 'user', 'content': [{'type':'text', 'text':...}, {'type':'image_url','image_url':{'url': ...}}]}]
-        Qwen2VL expects image as <image> token if sending raw data, but we can also pass
-        a PIL image via processor. Simpler: pass a direct path and rely on processor to load.
+        messages: [{'role': 'user', 'content': [{'type':'text', 'text':...}, {'type':'image_url','image_url':{'url': 'file://...'}}]}]
+        The chat template puts the image tokens in the prompt; without it every call fails.
         """
-        # Extract image path if present
-        image_path = None
+        chat = []
         for m in messages:
-            if m.get("role") == "user":
-                for c in m.get("content", []):
-                    if isinstance(c, dict) and c.get("type") == "image_url":
-                        url = c.get("image_url", {}).get("url", "")
-                        if url.startswith("file://"):
-                            image_path = url.replace("file://", "")
-                        elif url.startswith("data:"):
-                            # decode and write temp file (optional)
-                            import base64, tempfile
-                            header, b64 = url.split(",", 1)
-                            img_bytes = base64.b64decode(b64)
-                            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
-                            tmp.write(img_bytes)
-                            tmp.flush()
-                            image_path = tmp.name
-        if image_path is None:
-            raise ValueError("No image path provided in messages")
-
-        # Build prompt text
-        text_prompt = ""
-        for m in messages:
-            if m.get("role") == "user":
-                for c in m.get("content", []):
-                    if isinstance(c, dict) and c.get("type") == "text":
-                        text_prompt += c.get("text", "")
-            elif m.get("role") == "system":
-                text_prompt += m.get("content", "") + "\n"
-
-        inputs = self.processor(text=[text_prompt], images=[image_path], return_tensors="pt").to(self.model.device)
+            content = m["content"]
+            if isinstance(content, str):
+                content = [{"type": "text", "text": content}]
+            chat.append({"role": m["role"], "content": [
+                {"type": "image", "image": Image.open(c["image_url"]["url"].removeprefix("file://")).convert("RGB")}
+                if c["type"] == "image_url" else c
+                for c in content
+            ]})
+        inputs = self.processor.apply_chat_template(
+            chat, tokenize=True, add_generation_prompt=True, return_dict=True, return_tensors="pt"
+        ).to(self.model.device)
         generated_ids = self.model.generate(**inputs, max_new_tokens=max_new_tokens)
         # generate() returns prompt + answer; decode only the answer
         generated_ids = generated_ids[:, inputs["input_ids"].shape[1]:]

@@ -6,7 +6,7 @@ from soccer_vision.ground import Fit, fill_between, steady, to_pitch
 from soccer_vision.match import assemble, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
-from soccer_vision.teams import GOALKEEPER, REFEREE, split_by_shirt, team_colours
+from soccer_vision.teams import GOALKEEPER, REFEREE, judge_shirts, split_by_shirt, team_colours
 
 
 def number_at(match, x, y):
@@ -247,3 +247,12 @@ def test_peaks_fade_their_neighbours():
     scores = np.zeros(100)
     scores[[20, 22, 60]] = 0.9, 0.8, 0.5
     assert [i for i, _ in peaks(scores, 12, 0.3)] == [20, 60]
+
+
+def test_a_blue_shirt_near_the_camera_is_no_referee():
+    """Far away grass dulls the blue. Near the camera it is far bluer than the team's average, and still the same shirt."""
+    colours = np.array([[116.0, 134, 97], [202, 127, 119]])
+    near, other_hue, black = [105.0, 152, 69], [105.0, 190, 170], [10.0, 128, 126]
+    shirts = people(person(0, 0, 0, colours[0]), person(1, 5, 0, near), person(2, 10, 0, other_hue), person(3, 15, 0, black))
+    odd, _ = judge_shirts(shirts, colours)
+    assert odd.tolist() == [False, False, True, True]

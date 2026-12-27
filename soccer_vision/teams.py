@@ -15,6 +15,8 @@ APART = 25  # two teams are at least this different (measured: 45 and up); one t
 MISTAKEN = 0.1  # the detector calls more than this share of a team's boxes referees: do not believe it there
 ASIDE = 0.25  # a crop with both teams in it falls between the two colours, not to the side of them
 BEYOND = 1 / 3  # a shirt can look more strongly coloured than its team's average, so that counts less
+COLOURED = 15  # with less colour than this a shirt is white, grey or black and has no hue
+SAME_HUE = np.cos(np.radians(20))
 
 
 def _scaled(shirts: np.ndarray) -> np.ndarray:
@@ -83,6 +85,18 @@ def settle_roles(people: People) -> np.ndarray:
     return votes.argmax(axis=1)
 
 
+def _no_stronger(shirt: np.ndarray, colours: np.ndarray) -> np.ndarray:
+    """The shirt with no more colour than a team of the same hue. Near the camera there is no grass mixed in,
+    so a blue shirt is much bluer there than its team is on average."""
+    hue = shirt[1:] - 128
+    strength = np.linalg.norm(hue)
+    for team in colours[:, 1:] - 128:
+        own = np.linalg.norm(team)
+        if COLOURED < own < strength and hue @ team > SAME_HUE * own * strength:
+            return np.array([shirt[0], *(128 + hue * own / strength)])
+    return shirt
+
+
 def judge_shirts(people: People, colours: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per track id: clearly in neither team's shirt, and clearly in one of them. Both can be False."""
     a, b = _scaled(colours)
@@ -93,7 +107,7 @@ def judge_shirts(people: People, colours: np.ndarray) -> tuple[np.ndarray, np.nd
         shirts = shirts[~np.isnan(shirts[:, 0])]
         if not len(shirts):
             continue
-        shirt = _scaled(np.median(shirts, axis=0)) - a
+        shirt = _scaled(_no_stronger(np.median(shirts, axis=0), colours)) - a
         along = shirt @ (b - a) / gap**2  # 0 is team 0, 1 is team 1
         aside = np.linalg.norm(shirt - along * (b - a)) / gap
         nearest = min(along, 1 - along)

@@ -7,7 +7,7 @@ import pytest
 from conftest import FRAMES
 
 from soccer_vision import cli
-from soccer_vision.draw import draw
+from soccer_vision.draw import draw, team_colours
 from soccer_vision.match import assemble
 from soccer_vision.spot import Hit
 from soccer_vision.store import open_result, read_info, save
@@ -98,3 +98,13 @@ def test_damaged_results_give_a_message(tmp_path, capsys, content):
     for command in ("show", "events", "export"):
         assert cli.main([command, str(tmp_path)]) == 1
         assert "could not be read" in capsys.readouterr().err
+
+
+def test_dull_shirts_are_drawn_in_clear_colours(squad, clip, fits):
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.colours = np.array([[118.0, 118, 135], [138, 128, 107]])  # green and blue as a camera saw them
+    (green, blue) = np.array(team_colours(match), int)
+    assert np.abs(green - blue).max() > 100
+    assert green.argmax() == 1 and blue.argmax() == 0
+    match.colours = np.array([[20.0, 128, 126], [230, 127, 129]])  # black and white stay that
+    assert [max(c) - min(c) < 12 for c in team_colours(match)] == [True, True]

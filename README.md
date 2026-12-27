@@ -4,6 +4,10 @@ Give it a soccer match video. It finds the players, their teams, the ball, where
 
 Everything runs on your own computer with free, ready-made models. Nothing is uploaded.
 
+![Players with team and number, the ball, the current event and a small pitch map drawn on a match video](docs/demo.gif)
+
+*Real output of the tool, not touched up. Video: NK Nafta 1903, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), via Wikimedia Commons, with rings, labels and map added.*
+
 ```bash
 git clone https://github.com/jayhemnani9910/soccer-vision-research
 cd soccer-vision-research

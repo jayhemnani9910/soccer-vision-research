@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from soccer_vision.track import CutFinder
-from soccer_vision.video import is_link, open_clip
+from soccer_vision.video import is_link, open_clip, with_progress
 
 
 def test_reads_every_frame_with_file_frame_numbers(video):
@@ -44,3 +44,11 @@ def test_finds_the_one_cut(video):
 def test_is_link():
     assert is_link("https://youtu.be/abc")
     assert not is_link("match.mp4")
+
+
+def test_progress_says_how_far_along(video, capsys):
+    clip = open_clip(video, start_s=1)
+    assert len(list(with_progress(clip.frames(), clip, every_s=0))) == 50
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[24].startswith("  50%, about 0 min left")
+    assert lines[-1].startswith("  100%")

@@ -12,6 +12,7 @@ from .pitch import LENGTH, WIDTH
 from .store import team_name
 from .teams import REFEREE
 from .track import rows_by
+from .video import with_progress
 
 GREY, WHITE, YELLOW, BLACK = (150, 150, 150), (255, 255, 255), (0, 230, 255), (0, 0, 0)
 EVENT_S = 1.5  # how long an event stays on screen
@@ -85,7 +86,7 @@ def draw(match: Match, path: Path) -> None:
     part = path.with_name("part." + path.name)
     writer = Writer(part, clip.width, clip.height, clip.rate)
     try:
-        for n, image in clip.frames():
+        for n, image in with_progress(clip.frames(), clip):
             small = empty.copy()
             on_map = False
 

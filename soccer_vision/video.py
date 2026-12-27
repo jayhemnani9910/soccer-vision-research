@@ -1,5 +1,6 @@
 """Reading video files, and fetching a link with yt-dlp."""
 
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,6 +70,18 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
         raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
     height, width = first.shape[:2]
     return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / 25)))
+
+
+def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:
+    """Pass frames on, and say now and then how far along they are. Items start with the frame number."""
+    began = last = time.monotonic()
+    for item in frames:
+        yield item
+        now = time.monotonic()
+        if now - last >= every_s:
+            last = now
+            done = (item[0] + clip.step - clip.start) / (clip.stop - clip.start)
+            print(f"  {done:.0%}, about {(now - began) * (1 - done) / done / 60:.0f} min left", flush=True)
 
 
 def is_link(source: str) -> bool:

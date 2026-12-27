@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from .vendor.tdeed.model import TDEED
-from .video import Clip
+from .video import Clip, with_progress
 from .weights import fetch
 
 LABELS = "pass|drive|header|high pass|out|cross|throw-in|shot|block|tackle|free kick|goal".split("|")
@@ -85,7 +85,7 @@ class Spotter:
     def _images(self, clip: Clip, total: int):
         """Frames at the network's own rate, whatever the rate of the video."""
         wanted = 0
-        for n, image in clip.frames():
+        for n, image in with_progress(clip.frames(), clip):
             while wanted < total and n - clip.start >= wanted * clip.fps / RATE - clip.step / 2:
                 small = cv2.cvtColor(cv2.resize(image, SIZE), cv2.COLOR_BGR2RGB)
                 yield torch.from_numpy(small).permute(2, 0, 1)

@@ -18,7 +18,7 @@ from .vendor.pnlcalib.heatmap import (
     get_keypoints_from_heatmap_batch_maxpool_l,
 )
 from .vendor.pnlcalib.hrnet import HighResolutionNet
-from .video import Clip
+from .video import Clip, with_progress
 from .weights import fetch
 
 LENGTH, WIDTH = 105.0, 68.0  # the fit assumes a pitch of this size
@@ -106,7 +106,7 @@ def _ground_matrix(camera: dict) -> np.ndarray | None:
 def find_pitch(clip: Clip, finder: PitchFinder) -> dict[int, Fit]:
     """Camera fits for every few frames; frames without a good fit are left out."""
     every = max(1, round(EVERY_S * clip.rate))
-    fits = {n: finder(image) for n, image in clip.frames(every)}
+    fits = {n: finder(image) for n, image in with_progress(clip.frames(every), clip)}
     return {n: f for n, f in fits.items() if f is not None}
 
 

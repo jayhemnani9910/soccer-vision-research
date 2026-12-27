@@ -20,13 +20,24 @@ def upload(images: list[np.ndarray], device: str) -> torch.Tensor:
     return (x.float() if device == "cpu" else x.half()) / 255
 
 
-def compiled(net: torch.nn.Module) -> torch.nn.Module:
+def compiled(net: torch.nn.Module):
     """The same network, a third faster, after a minute of work at its first picture. Its input must keep one size."""
     os.environ.setdefault("TORCHINDUCTOR_COMPILE_THREADS", "2")  # each helper takes half a GB of memory
-    import torch._dynamo
+    fast = torch.compile(net, dynamic=False)
 
-    torch._dynamo.config.suppress_errors = True  # where it cannot be done, the network runs as it was
-    return torch.compile(net, dynamic=False)
+    def run(x: torch.Tensor):
+        nonlocal fast
+        try:
+            return fast(x)
+        except Exception as e:
+            if fast is net:
+                raise
+            # it needs a C++ compiler, which not every computer has
+            print(f"  going on without compiled networks, a bit slower ({type(e).__name__})", flush=True)
+            fast = net
+            return net(x)
+
+    return run
 
 
 class Yolo:

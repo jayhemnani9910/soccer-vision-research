@@ -25,7 +25,7 @@ class BallFinder:
         self.device = device
         self.small = None if "small-ball" in without else Yolo("small-ball", device, fast)
         self.net = None if "ball-heatmap" in without else self._load_net()
-        if self.net and fast:
+        if self.net is not None and fast:
             self.net = compiled(self.net)
 
     def _load_net(self) -> BallNet:
@@ -41,7 +41,7 @@ class BallFinder:
         nothing = [np.zeros((0, 3))] * len(pictures)
         unsure = min(ball[:, 2].max(initial=0) for ball in balls) < SURE
         small = self._small(pictures) if self.small and unsure else nothing
-        heat = self._heat(pictures, moves) if self.net and unsure else nothing
+        heat = self._heat(pictures, moves) if self.net is not None and unsure else nothing
         return [
             Seen(merge([ball, s, h], width / 1920), box, move) for ball, s, h, box, move in zip(balls, small, heat, people, moves)
         ]

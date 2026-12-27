@@ -24,6 +24,7 @@ KEEPER_ZONE = 18.0  # metres from the middle of the goal
 CLOSEST = 0.5  # a goalkeeper is the person closest to the goal at least this share of the time,
 CLOSEST_ALIKE = 0.8  # or this share, for this many seconds, when the shirt looks like a team's
 ALIKE_S = 2.0
+SAME_SHIRT = 12.0  # Lab distance between two looks at one shirt
 SIDE_WINDOW_S = 120  # teams change ends at half-time, so only look this far around
 WIDE_PEOPLE = 6  # with fewer people in view it is a close-up, where events cannot be told
 SAME_MOMENT_S = 0.2  # two labels this close together are two names for one event
@@ -122,7 +123,7 @@ def _odd_roles(people, place, role, odd, rate):
         for end in (place[rows, 0] < 0, place[rows, 0] > 0):
             if end.any():
                 closest[rows[end][from_goal[rows[end]].argmin()]] = True
-    role, keepers = role.copy(), []
+    role, keepers, strays = role.copy(), [], []
     for t, rows in rows_by(people.track).items():
         rows = rows[np.isfinite(from_goal[rows])]
         if not len(rows):
@@ -136,16 +137,26 @@ def _odd_roles(people, place, role, odd, rate):
             keepers.append((odd[t], closest[rows].sum(), t, rows))
         elif odd[t] and role[t] == PLAYER:
             role[t] = REFEREE
+            strays.append((t, rows))
     # one goalkeeper at each end: first by a shirt of their own, then by who is closest to the goal most of the time
-    taken = {-1: set(), 1: set()}
+    taken, shirts = {-1: set(), 1: set()}, {-1: [], 1: []}
     for _, _, t, rows in sorted(keepers, key=lambda k: k[:2], reverse=True):
         frames = set(people.frame[rows].tolist())
-        end = taken[1 if np.median(place[rows, 0]) > 0 else -1]
-        if len(frames & end) <= MIN_TRACK_S * rate:
+        end = 1 if np.median(place[rows, 0]) > 0 else -1
+        if len(frames & taken[end]) <= MIN_TRACK_S * rate:
             role[t] = GOALKEEPER
-            end |= frames
+            taken[end] |= frames
+            shirts[end] += [np.nanmedian(people.shirt[rows], axis=0)] if odd[t] else []
         elif odd[t]:
             role[t] = REFEREE
+    # far from the goal, a goalkeeper is known by the shirt that was seen in it
+    for t, rows in strays:
+        frames, shirt = set(people.frame[rows].tolist()), np.nanmedian(people.shirt[rows], axis=0)
+        end = 1 if np.median(place[rows, 0]) > 0 else -1
+        same = any(np.linalg.norm(shirt - other) < SAME_SHIRT for other in shirts[end])
+        if same and len(frames & taken[end]) <= 2 * MIN_TRACK_S * rate:
+            role[t] = GOALKEEPER
+            taken[end] |= frames
     return role
 
 

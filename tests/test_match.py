@@ -127,6 +127,17 @@ def test_one_player_is_never_in_two_places(clip):
     assert len(set(joined.tolist())) == 2
 
 
+def test_goalkeeper_far_from_the_goal_is_known_by_the_shirt(clip, fits, squad):
+    early = squad.__class__(*(getattr(squad, f)[(squad.track != 20) | (squad.frame < 100)] for f in squad.__dataclass_fields__))
+    far = people(person(41, -28, 14, YELLOW, frames=range(120, 200)), person(42, -28, -20, BLACK, frames=range(120, 200)))
+    rows = squad.__class__(*(np.concatenate([getattr(early, f), getattr(far, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], {}, fits, [])
+    keeper = match.people.track[(match.people.frame == 150) & (np.abs(match.place - [-28, 14]).max(1) < 0.5)]
+    other = match.people.track[(match.people.frame == 150) & (np.abs(match.place - [-28, -20]).max(1) < 0.5)]
+    assert (match.role[keeper].tolist(), match.team[keeper].tolist()) == ([GOALKEEPER], [0])
+    assert match.role[other].tolist() == [REFEREE]
+
+
 def test_no_shirt_seen_means_no_team(clip, fits, squad):
     hidden = people(person(8, 20, 20, [np.nan] * 3))
     rows = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(hidden, f)]) for f in squad.__dataclass_fields__))

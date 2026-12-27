@@ -16,8 +16,10 @@ OUTSIDE = 4.0  # metres beyond the lines; people who stay further out are staff 
 MIN_TRACK_S = 0.4  # shorter tracks are mostly false boxes
 NEAR = 0.6  # the ball is at someone's feet within this many of their own heights
 CLEAR = 1.5  # the second nearest person must be this many times further away
-KEEPER_ZONE = 18.0  # metres from the goal line
-GOAL_MOUTH = (11.0, 12.0)  # metres from the goal line and from its middle: no referee spends their time here
+KEEPER_ZONE = 18.0  # metres from the middle of the goal
+CLOSEST = 0.5  # a goalkeeper is the person closest to the goal at least this share of the time,
+CLOSEST_ALIKE = 0.8  # or this share, for this many seconds, when the shirt looks like a team's
+ALIKE_S = 2.0
 SIDE_WINDOW_S = 120  # teams change ends at half-time, so only look this far around
 WIDE_PEOPLE = 6  # with fewer people in view it is a close-up, where events cannot be told
 SAME_MOMENT_S = 0.2  # two labels this close together are two names for one event
@@ -76,7 +78,7 @@ def assemble(
     place = locate(people.frame, people.feet, cameras)
     if colours is not None:
         odd = odd_shirts(people, colours)
-        role, team = _odd_roles(people, place, role, odd), np.where(odd, -1, team)
+        role, team = _odd_roles(people, place, role, odd, clip.rate), np.where(odd, -1, team)
     people, place, role, team = _join(people, place, role, team, clip, cuts)
     if colours is not None:
         colours = shown_colours(people, team, colours)
@@ -96,19 +98,26 @@ def locate(frame: np.ndarray, pixels: np.ndarray, cameras: dict[int, np.ndarray]
     return place
 
 
-def _odd_roles(people, place, role, odd):
-    """Someone in neither team's shirt is a goalkeeper when they stay near a goal, and the referee elsewhere."""
+def _odd_roles(people, place, role, odd, rate):
+    """Goalkeepers are the people closest to a goal. Others in neither team's shirt are referees."""
+    from_goal = np.hypot(LENGTH / 2 - np.abs(place[:, 0]), place[:, 1])
+    from_goal = np.where(np.isnan(from_goal), np.inf, from_goal)
+    closest = np.zeros(len(people), bool)
+    for rows in rows_by(people.frame).values():
+        for end in (place[rows, 0] < 0, place[rows, 0] > 0):
+            if end.any():
+                closest[rows[end][from_goal[rows[end]].argmin()]] = True
     role = role.copy()
     for t, rows in rows_by(people.track).items():
-        known = place[rows][~np.isnan(place[rows, 0])]
-        if not odd[t] or not len(known):
+        rows = rows[np.isfinite(from_goal[rows])]
+        if not len(rows):
             continue
-        x, y = np.median(np.abs(known), axis=0)
-        depth = LENGTH / 2 - x
-        if depth < GOAL_MOUTH[0] and y < GOAL_MOUTH[1]:
+        near = np.median(from_goal[rows]) < KEEPER_ZONE
+        share = closest[rows].mean() if near else 0
+        if share >= CLOSEST if odd[t] else share >= CLOSEST_ALIKE and len(rows) >= ALIKE_S * rate:
             role[t] = GOALKEEPER
-        elif role[t] == PLAYER:
-            role[t] = GOALKEEPER if depth < KEEPER_ZONE else REFEREE
+        elif odd[t] and role[t] == PLAYER:
+            role[t] = GOALKEEPER if near else REFEREE
     return role
 
 
@@ -139,17 +148,17 @@ def _keeper_teams(people, place, role, team, fps):
     """A goalkeeper wears another colour, so ask which team defends that goal."""
     known = ~np.isnan(place[:, 0])
     who = np.where(role[people.track] == PLAYER, team[people.track], -1)
-    frames, left = [], []  # left: does team 0 defend the left goal in this frame?
+    frames, left = [], []  # left: how much this frame says that team 0 defends the left goal, 0 to 1
     for n, rows in rows_by(people.frame).items():
         rows = rows[known[rows]]
         a, b = (np.sort(place[rows[who[rows] == t], 0]) for t in (0, 1))
         k = min(3, len(a), len(b))
         if k < 2:
             continue
-        # the deepest players near the goal in view are mostly its defenders
+        # defenders stand deeper: compare the last three near the goal in view, and the whole teams
         end = slice(0, k) if np.concatenate([a, b]).mean() < 0 else slice(-k, None)
         frames.append(n)
-        left.append(a[end].mean() < b[end].mean())
+        left.append(np.mean([a[end].mean() < b[end].mean(), a.mean() < b.mean()]))
     frames, left = np.array(frames), np.array(left, float)
     team = team.copy()
     for t, rows in rows_by(people.track).items():

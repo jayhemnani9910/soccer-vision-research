@@ -29,6 +29,27 @@ def test_everyone_gets_the_right_role_and_team(clip, fits, squad):
     assert match.team[[red, white, keeper]].tolist() == [0, 1, 0]
 
 
+def test_keeper_in_a_shirt_like_the_other_team(clip, fits):
+    """Seen in real clips: a grey keeper behind the red team, playing against white."""
+    grey = [190.0, 128, 130]
+    rows = people(
+        *(person(i, -40 + 3 * i, 5 * i - 15, RED) for i in range(6)),
+        *(person(10 + i, -25 + 3 * i, 5 * i - 12, WHITE) for i in range(6)),
+        person(20, -50, 0, grey),
+    )
+    match = assemble(clip, rows, [], {}, fits, [])
+    keeper = number_at(match, -50, 0)
+    assert (match.role[keeper], match.team[keeper]) == (GOALKEEPER, 0)
+
+
+def test_referee_near_the_goal_is_not_a_second_keeper(clip, fits, squad):
+    corner = people(person(40, -43, 6, [20.0, 128, 128], role=REFEREE))
+    both = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(corner, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, both, [], {}, fits, [])
+    assert match.role[number_at(match, -43, 6)] == REFEREE
+    assert match.role[number_at(match, -50, 0)] == GOALKEEPER
+
+
 def test_event_goes_to_the_player_at_the_ball(clip, fits, squad):
     hits = [Hit(2.0, "pass", 0.9), Hit(2.1, "drive", 0.5), Hit(4.0, "pass", 0.2), Hit(5.0, "goal", 0.9)]
     match = assemble(clip, squad, [], ball_at(-40, -15), fits, hits)

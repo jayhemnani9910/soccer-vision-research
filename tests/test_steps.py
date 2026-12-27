@@ -1,9 +1,12 @@
 import hashlib
 
+import numpy as np
 import pytest
 
 from soccer_vision import analyze, weights
 from soccer_vision.analyze import Steps
+from soccer_vision.detect import FrameBoxes
+from soccer_vision.track import CutFinder
 from soccer_vision.video import open_clip
 
 
@@ -41,3 +44,36 @@ def test_model_file_must_match_its_hash(monkeypatch, tmp_path):
         weights.fetch("x")
     (tmp_path / "x.pt").write_bytes(b"good")
     assert weights.fetch("x") == tmp_path / "x.pt"
+
+
+def test_a_long_video_goes_on_from_the_last_saved_cut(video, tmp_path, monkeypatch):
+    """Stopped in the third shot: the next run starts there and ends with the same result."""
+    clip, seen = open_clip(video), []
+
+    def detector(images):
+        one = FrameBoxes(np.array([[10.0, 10, 40, 90]]), np.array([0.9]), np.array([0]), np.array([[5.0, 5, 0.5]]))
+        return [one for _ in images]
+
+    def frames(clip, detector, stop_at=None):
+        for n, image in clip.frames():
+            if n == stop_at:
+                raise KeyboardInterrupt
+            seen.append(n)
+            yield n, image, detector([image])[0]
+
+    monkeypatch.setattr(analyze, "SAVE_EVERY_S", 0.5)
+    monkeypatch.setattr(CutFinder, "__call__", lambda self, image: seen[-1] in (25, 50) and len(seen) > 1)
+    monkeypatch.setattr(analyze, "ahead", lambda items: items)
+    monkeypatch.setattr(analyze, "detect", frames)
+    whole = analyze._follow(clip, detector, Steps(tmp_path / "a", clip))
+    monkeypatch.setattr(analyze, "detect", lambda c, d: frames(c, d, stop_at=60))
+    with pytest.raises(KeyboardInterrupt):
+        analyze._follow(clip, detector, Steps(tmp_path / "b", clip))
+    seen.clear()
+    monkeypatch.setattr(analyze, "detect", frames)
+    again = analyze._follow(clip, detector, Steps(tmp_path / "b", clip))
+    assert seen[0] == 50
+    assert again[1] == whole[1] == [25, 50]
+    assert again[2].keys() == whole[2].keys()
+    for field in ("frame", "track", "box"):
+        assert np.array_equal(getattr(again[0], field), getattr(whole[0], field))

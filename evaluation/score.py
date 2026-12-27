@@ -58,11 +58,6 @@ def overlap(a, b) -> np.ndarray:
     return shared / (size_a[:, None] + size_b[None] - shared)
 
 
-def _renumber(tracks: list[np.ndarray]) -> list[np.ndarray]:
-    ids = np.unique(np.concatenate(tracks))
-    return [np.searchsorted(ids, t) for t in tracks]
-
-
 def score(folder: Path, result: Path) -> dict:
     people, ball, (action, action_s), frames = read_labels(folder / "Labels-GameState.json")
     db = open_result(result)
@@ -80,7 +75,6 @@ def score(folder: Path, result: Path) -> dict:
         truth_tracks.append(np.array([t[1] for t in truth], int))
         found_tracks.append(np.array([m["player"] for m in mine], int))
         similar.append(iou)
-    truth_tracks, found_tracks = _renumber(truth_tracks), _renumber(found_tracks)
     in_team = [(t, m) for t, m in pairs if t[3]]
     same = [t[3] == m["team"] for t, m in in_team if m["team"]]
     # A and B are only names, so the better of the two ways round counts
@@ -111,10 +105,12 @@ def score(folder: Path, result: Path) -> dict:
         "placed": share(len(placed), len(pairs)),
         "metres_median": np.median(error) if len(error) else None,
         "metres_p90": np.percentile(error, 90) if len(error) else None,
+        "over_5_metres_off": share(int((error > 5).sum()), len(error)),
         "action": action,
         "action_s": action_s,
         "shots": shots,
         "shot_found": any(abs(s - action_s) <= SHOT_S for s in shots) if action in SHOTS else None,
+        "shots_elsewhere": sum(action not in SHOTS or abs(s - action_s) > SHOT_S for s in shots),
     }
 
 

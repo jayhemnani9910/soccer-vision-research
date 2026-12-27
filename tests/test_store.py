@@ -85,3 +85,8 @@ def test_annotated_video_has_every_frame(video, squad, fits, tmp_path):
     assert (drawn.width, drawn.height, drawn.stop) == (320, 180, 75)
     before, after = (next(iter(c.frames()))[1].astype(int) for c in (clip, drawn))
     assert np.abs(before - after).max() > 100
+
+
+@pytest.mark.parametrize("seconds, shown", [(0, "00:00.0"), (59.94, "00:59.9"), (59.96, "01:00.0"), (3599.97, "60:00.0")])
+def test_clock(seconds, shown):
+    assert cli.clock(seconds) == shown

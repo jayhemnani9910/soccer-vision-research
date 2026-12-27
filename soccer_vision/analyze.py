@@ -3,6 +3,7 @@
 import hashlib
 import pickle
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -17,12 +18,18 @@ from .video import Clip, ahead, download, is_link, open_clip
 from .weights import WEIGHTS, DownloadError
 
 
+PARTLY = "people and ball, partly"
+SAVE_EVERY_S = 300
+
 # the source files whose change makes a saved step out of date
 CODE = {
     "people and ball": ("video.py", "detect.py", "track.py"),
     "pitch": ("video.py", "ground.py", "pitch.py", "vendor/pnlcalib"),
     "events": ("video.py", "spot.py", "vendor/tdeed"),
 }
+
+
+CODE[PARTLY] = CODE["people and ball"]
 
 
 def _code_hash(step: str) -> str:
@@ -35,9 +42,18 @@ def pick_device() -> str:
     return "cuda:0" if torch.cuda.is_available() else "cpu"
 
 
-def _follow(clip: Clip, device: str):
-    detector, tracker, balls = Detector(device), Tracker(clip.rate), {}
-    for n, image, found in ahead(detect(clip, detector)):
+def _follow(clip: Clip, detector, steps: "Steps"):
+    """People, cuts and ball candidates. A long video is saved now and then, at a cut, where tracks end anyway."""
+    tracker, balls = Tracker(clip.rate), {}
+    first, saved = clip.start, steps.load(PARTLY)
+    if saved:
+        first, balls, state = saved
+        tracker.go_on(state)
+        print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}")
+    for n, image, found in ahead(detect(replace(clip, start=first), detector)):
+        if tracker.starts_shot(n, image) and (n - first) / clip.fps >= SAVE_EVERY_S:
+            first = n
+            steps.save(PARTLY, (n, balls, tracker.state()))
         tracker.update(n, image, found)
         balls[n] = found.ball
     return tracker.people(), tracker.cuts, balls
@@ -53,25 +69,30 @@ class Steps:
         self.key = (clip, stat.st_size, stat.st_mtime_ns, tuple(w.sha256 for w in WEIGHTS.values()))
         folder.mkdir(parents=True, exist_ok=True)
 
+    def load(self, name: str):
+        """What was saved for this very work, or None."""
+        try:
+            with open(self.folder / f"{name}.pkl", "rb") as f:
+                key, result = pickle.load(f)
+        except (OSError, pickle.UnpicklingError, EOFError, AttributeError, ImportError, ValueError):
+            return None
+        return result if key == (self.key, _code_hash(name)) else None
+
+    def save(self, name: str, result) -> None:
+        part = self.folder / f"{name}.part"
+        with open(part, "wb") as f:
+            pickle.dump(((self.key, _code_hash(name)), result), f)
+        part.replace(self.folder / f"{name}.pkl")
+
     def run(self, name: str, work):
-        path = self.folder / f"{name}.pkl"
-        wanted = (self.key, _code_hash(name))
-        if path.exists():
-            try:
-                with open(path, "rb") as f:
-                    key, result = pickle.load(f)
-            except (pickle.UnpicklingError, EOFError, AttributeError, ImportError, ValueError):
-                key = None
-            if key == wanted:
-                print(f"{name}: already done")
-                return result
+        saved = self.load(name)
+        if saved is not None:
+            print(f"{name}: already done")
+            return saved
         print(f"{name} ...", flush=True)
         began = time.monotonic()
         result = work()
-        part = path.with_suffix(".part")
-        with open(part, "wb") as f:
-            pickle.dump((wanted, result), f)
-        part.replace(path)
+        self.save(name, result)
         print(f"{name}: {time.monotonic() - began:.0f} s", flush=True)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()  # the next step loads another model
@@ -91,7 +112,8 @@ def analyze(
         raise ValueError(f"{video} would be overwritten: use another output folder")
     clip = open_clip(video, start_s, duration_s)
     steps = Steps(out / "steps", clip)
-    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, device))
+    people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device), steps))
+    (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
     fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device)))
     notes = []
     try:

@@ -10,6 +10,7 @@ from .detect import FrameBoxes
 CUT_ALIGN = 0.3  # a pan only shifts the picture (measured: 0.68 and up); after a cut nothing lines up
 CUT_CHANGE = 18.0  # mean change in grey level; pans in the same clips stayed under 12
 SHIRT_MIN_PIXELS = 40
+MAX_GAIN = 4.0  # deep shade was measured at 3.2; more would turn a black shirt white
 
 
 @dataclass
@@ -85,7 +86,7 @@ def even_light(shirts: np.ndarray, grass: np.ndarray) -> np.ndarray:
     if not known.any() or np.isnan(grass).all():
         return shirts
     sunlit = np.nanpercentile(grass, 80)
-    gain = np.where(np.isnan(grass), 1, sunlit / np.maximum(grass, 1))[known]
+    gain = np.where(np.isnan(grass), 1, np.clip(sunlit / np.maximum(grass, 1), 0.5, MAX_GAIN))[known]
     lab = (shirts[known] - [0, 128, 128]) / [2.55, 1, 1]
     colour = cv2.cvtColor(lab[None].astype(np.float32), cv2.COLOR_LAB2RGB) * gain[None, :, None].astype(np.float32)
     even = shirts.copy()
@@ -118,14 +119,27 @@ class Tracker:
             cmc_downscale=3,  # a third faster than 2 and just as good on labelled clips; 4 is worse
         )
 
+    def starts_shot(self, n: int, image: np.ndarray) -> bool:
+        """Call for every frame, before update. After a cut everyone gets a new track."""
+        if not self.is_cut(image):
+            return False
+        # nobody can be followed through a cut
+        self.cuts.append(n)
+        self.first_id = self.next_id
+        self._restart()
+        return True
+
+    def state(self) -> tuple:
+        """All there is to keep at the start of a shot."""
+        return self.blocks, self.grass, self.cuts, self.next_id
+
+    def go_on(self, state: tuple) -> None:
+        self.blocks, self.grass, self.cuts, self.next_id = state
+        self.first_id = self.next_id
+
     def update(self, n: int, image: np.ndarray, found: FrameBoxes) -> None:
         import supervision as sv
 
-        if self.is_cut(image):
-            # nobody can be followed through a cut
-            self.cuts.append(n)
-            self.first_id = self.next_id
-            self._restart()
         people = sv.Detections(
             xyxy=found.boxes.astype(np.float32), confidence=found.scores.astype(np.float32), class_id=found.roles
         )

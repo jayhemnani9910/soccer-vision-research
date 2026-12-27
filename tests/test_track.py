@@ -23,6 +23,11 @@ def test_shade_does_not_turn_white_into_black():
     assert np.allclose(even[1], even[3], atol=6)
 
 
+def test_black_shirt_in_deep_shade_stays_dark():
+    shirts = np.array([[25, 128, 128], [25, 128, 128]], np.float32)
+    assert even_light(shirts, np.array([150, 8]))[1, 0] < 128  # nearer black than white
+
+
 def test_unknown_grass_and_shirt_are_left_alone():
     shirts = np.array([[100, 128, 128], [np.nan] * 3], np.float32)
     assert np.allclose(even_light(shirts, np.array([np.nan, 100])), shirts, atol=1, equal_nan=True)

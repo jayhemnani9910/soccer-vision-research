@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def clock(seconds: float) -> str:
-    minutes, seconds = divmod(seconds, 60)
+    minutes, seconds = divmod(round(seconds, 1), 60)
     return f"{int(minutes):02d}:{seconds:04.1f}"
 
 

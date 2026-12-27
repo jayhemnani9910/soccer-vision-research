@@ -158,5 +158,8 @@ def download(url: str, folder: Path) -> Path:
         "restrictfilenames": True,
     }
     with yt_dlp.YoutubeDL(options) as ydl:
-        info = ydl.extract_info(url, download=True)
+        try:
+            info = ydl.extract_info(url, download=True)
+        except yt_dlp.utils.DownloadError as e:
+            raise ValueError(f"Cannot download {url}: {e}") from None
         return Path(ydl.prepare_filename(info))

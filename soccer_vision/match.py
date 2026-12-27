@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .ball import BallPath, ball_path, without_lamps
-from .ground import LENGTH, WIDTH, Fit, fill_between, to_pitch
+from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
 from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours, split_by_shirt, taken_for_referees, team_colours
 from .track import People, rows_by
@@ -16,6 +16,7 @@ if TYPE_CHECKING:  # spot.py loads torch, which showing a saved result does not 
     from .spot import Hit
 
 OUTSIDE = 4.0  # metres beyond the lines; people who stay further out are staff or crowd
+FAR_OUTSIDE = 10.0  # a single position further out than this is a mistake
 MIN_TRACK_S = 0.4  # shorter tracks are mostly false boxes
 NEAR = 0.6  # the ball is at someone's feet within this many of their own heights
 CLEAR = 1.5  # the second nearest person must be this many times further away
@@ -39,7 +40,7 @@ class Event:
     score: float
     team: int  # -1 when not known
     player: int  # -1 when not known
-    x: float  # metres, where the ball was; nan when not known
+    x: float  # metres, where the player stood, or else the ball; nan when not known
     y: float
 
 
@@ -67,7 +68,7 @@ def assemble(
     fits: dict[int, Fit],
     hits: "list[Hit]",
 ) -> Match:
-    cameras = fill_between(fits, clip, cuts)
+    cameras = fill_between(steady(fits, cuts), clip, cuts)
     ball = ball_path(without_lamps(candidates, people), clip.width, clip.fps, clip.step, cuts)
     colours = team_colours(people, clip.fps)
     if len(people) and colours is not None:
@@ -87,7 +88,9 @@ def assemble(
     if colours is not None:
         colours = shown_colours(people, team, colours)
     team = _keeper_teams(people, place, role, team, clip.fps)
-    match = Match(clip, cuts, people, place, role, team, colours, sorted(cameras), ball, locate(ball.frame, ball.xy, cameras), {}, [])
+    # a ball in the air is seen against ground further away, often outside the pitch
+    ball_place = _inside(locate(ball.frame, ball.xy, cameras), OUTSIDE)
+    match = Match(clip, cuts, people, _inside(place, FAR_OUTSIDE), role, team, colours, sorted(cameras), ball, ball_place, {}, [])
     match.holder = _near_ball(match)
     match.events = _events(match, hits)
     return match
@@ -101,6 +104,13 @@ def locate(frame: np.ndarray, pixels: np.ndarray, cameras: dict[int, np.ndarray]
     return place
 
 
+def _inside(place: np.ndarray, margin: float) -> np.ndarray:
+    """The same places, with nan for those too far outside the lines."""
+    with np.errstate(invalid="ignore"):
+        inside = (np.abs(place) <= [LENGTH / 2 + margin, WIDTH / 2 + margin]).all(axis=1)
+    return np.where(inside[:, None], place, np.nan)
+
+
 def _odd_roles(people, place, role, odd, rate):
     """Goalkeepers are the people closest to a goal. Others in neither team's shirt are referees."""
     from_goal = np.hypot(LENGTH / 2 - np.abs(place[:, 0]), place[:, 1])
@@ -110,7 +120,7 @@ def _odd_roles(people, place, role, odd, rate):
         for end in (place[rows, 0] < 0, place[rows, 0] > 0):
             if end.any():
                 closest[rows[end][from_goal[rows[end]].argmin()]] = True
-    role = role.copy()
+    role, keepers = role.copy(), []
     for t, rows in rows_by(people.track).items():
         rows = rows[np.isfinite(from_goal[rows])]
         if not len(rows):
@@ -120,10 +130,20 @@ def _odd_roles(people, place, role, odd, rate):
         lasting = len(rows) >= ALIKE_S * rate
         # the detector knows referees well, so it takes more to overrule that
         sure = share >= CLOSEST and (lasting or role[t] != REFEREE) if odd[t] else share >= CLOSEST_ALIKE and lasting
-        if sure:
-            role[t] = GOALKEEPER
+        if sure or (near and odd[t] and role[t] == PLAYER):
+            keepers.append((odd[t], closest[rows].sum(), t, rows))
         elif odd[t] and role[t] == PLAYER:
-            role[t] = GOALKEEPER if near else REFEREE
+            role[t] = REFEREE
+    # one goalkeeper at each end: first by a shirt of their own, then by who is closest to the goal most of the time
+    taken = {-1: set(), 1: set()}
+    for _, _, t, rows in sorted(keepers, key=lambda k: k[:2], reverse=True):
+        frames = set(people.frame[rows].tolist())
+        end = taken[1 if np.median(place[rows, 0]) > 0 else -1]
+        if len(frames & end) <= MIN_TRACK_S * rate:
+            role[t] = GOALKEEPER
+            end |= frames
+        elif odd[t]:
+            role[t] = REFEREE
     return role
 
 
@@ -205,6 +225,7 @@ def _events(match: Match, hits: "list[Hit]") -> list[Event]:
     clip, events = match.clip, []
     crowd = np.bincount(match.people.frame, minlength=clip.stop) if len(match.people) else np.zeros(clip.stop, int)
     ball_at = dict(zip(match.ball.frame.tolist(), match.ball_place))
+    rows_at = rows_by(match.people.frame)
     taken = []
     for hit in sorted(hits, key=lambda h: -h.score):
         if hit.label not in SHOWN or hit.score < MIN_SCORE:
@@ -220,9 +241,17 @@ def _events(match: Match, hits: "list[Hit]") -> list[Event]:
         # the last person at the ball up to that moment, looking back at most half a second
         window = range(n, n - round(clip.fps / 2), -clip.step)
         player, team = next((match.holder[m] for m in window if m in match.holder), (-1, -1))
-        x, y = ball_at.get(n, (np.nan, np.nan))
+        x, y = _where(match, rows_at.get(n, []), player, ball_at.get(n))
         events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y)))
     return sorted(events, key=lambda e: e.time)
+
+
+def _where(match: Match, rows, player: int, ball: np.ndarray | None) -> np.ndarray:
+    """The player's feet when known: they are on the ground, the ball may not be."""
+    for r in rows:
+        if match.people.track[r] == player and not np.isnan(match.place[r, 0]):
+            return match.place[r]
+    return np.full(2, np.nan) if ball is None else ball
 
 
 def frames_at_ball(match: Match) -> list[int]:

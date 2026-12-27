@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from soccer_vision.track import CutFinder
-from soccer_vision.video import ahead, is_link, open_clip, with_progress
+from soccer_vision.video import ahead, download, is_link, open_clip, with_progress
 
 
 def test_reads_every_frame_with_file_frame_numbers(video):
@@ -102,3 +102,8 @@ def test_ahead_keeps_order_passes_errors_and_can_be_left():
     items = ahead(iter(range(100)), 2)
     assert next(items) == 0
     items.close()  # must not hang on the full queue
+
+
+def test_bad_link_is_a_plain_message(tmp_path):
+    with pytest.raises(ValueError, match="Cannot download"):
+        download("http://127.0.0.1:9/match.mp4", tmp_path)

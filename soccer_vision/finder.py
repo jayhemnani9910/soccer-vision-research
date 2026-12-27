@@ -27,7 +27,10 @@ class BallFinder:
         self.net = BallNet()
         state = torch.load(fetch("ball-heatmap"), map_location="cpu", weights_only=True)["model_state_dict"]
         self.net.load_state_dict({k.removeprefix("module."): v for k, v in state.items()})
-        self.net.to(device).eval()
+        self.net.to(device, memory_format=torch.channels_last).eval()
+        self.half = device != "cpu"
+        if self.half:
+            self.net.half()
         self.last = None
 
     def __call__(self, images: list[np.ndarray], balls: list[np.ndarray], people: list[np.ndarray]) -> list[Seen]:
@@ -63,8 +66,8 @@ class BallFinder:
         for left, top in corners:
             place = np.array([[w / NET_SIZE[0], 0, left], [0, h / NET_SIZE[1], top], [0, 0, 1]])
             parts.append(F.grid_sample(x, self._grid([m @ place for m in over], width, height), align_corners=False).flatten(0, 1))
-        with torch.autocast("cuda", enabled=self.device != "cpu"):
-            heat = self.net(torch.stack(parts)).float().sigmoid()
+        parts = torch.stack(parts).to(memory_format=torch.channels_last)
+        heat = self.net(parts.half() if self.half else parts).float().sigmoid()
         tile, frame, row, column = ((heat == F.max_pool2d(heat, 7, 1, 3)) & (heat > HEAT_MIN)).nonzero(as_tuple=True)
         score = heat[tile, frame, row, column].cpu().numpy()
         tile, frame, row, column = (t.cpu().numpy() for t in (tile, frame, row, column))
@@ -77,10 +80,13 @@ class BallFinder:
         return found
 
     def _grid(self, moves: list[np.ndarray], width: int, height: int) -> torch.Tensor:
-        v, u = np.mgrid[0 : NET_SIZE[1], 0 : NET_SIZE[0]] + 0.5
-        at = np.stack([u, v, np.ones_like(u)], -1)
-        grid = np.stack([(at @ m[:2].T) / [width / 2, height / 2] - 1 for m in moves])
-        return torch.from_numpy(grid.astype(np.float32)).to(self.device)
+        """Where to take each pixel of the net's picture from, in the -1 to 1 that grid_sample wants."""
+        to_unit = np.array([[2 / width, 0, -1], [0, 2 / height, -1], [0, 0, 1]])
+        u = torch.arange(NET_SIZE[0], device=self.device) + 0.5
+        v = torch.arange(NET_SIZE[1], device=self.device) + 0.5
+        x, y = torch.meshgrid(u, v, indexing="xy")
+        at = torch.stack([x, y, torch.ones_like(x)], -1)
+        return torch.stack([at @ at.new_tensor((to_unit @ m)[:2]).T for m in moves])
 
 
 def _motion(a: np.ndarray | None, b: np.ndarray) -> np.ndarray:

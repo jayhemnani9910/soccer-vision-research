@@ -2,7 +2,7 @@ import numpy as np
 from conftest import people, person
 
 from soccer_vision.teams import judge_shirts
-from soccer_vision.track import even_light, grass_at_feet, pick_shirts, shirt_colours
+from soccer_vision.track import CutFinder, even_light, grass_at_feet, pick_shirts, shirt_colours
 
 
 def picture(shade):
@@ -57,3 +57,13 @@ def test_close_team_colours_do_not_make_everyone_odd():
     colours = np.array([[170.0, 110, 151], [200, 126, 127]])
     shirts = people(person(0, 0, 0, colours[0]), person(1, 5, 0, [238.0, 128, 126]), person(2, 10, 0, [140.0, 175, 152]))
     assert judge_shirts(shirts, colours)[0].tolist() == [False, False, True]
+
+
+def test_a_shaky_close_up_is_one_shot():
+    """Seen in a real match: 22 cuts in 1.6 seconds of one goalkeeper's face."""
+    random = np.random.default_rng(0)
+    calm, other, *shaky = (np.repeat(random.integers(0, 255, (90, 160, 1), np.uint8), 3, axis=2) for _ in range(14))
+    frames = [calm] * 5 + [other] * 5 + shaky + [shaky[-1]] * 5 + [calm]
+    is_cut = CutFinder()
+    # a plain cut, the one to the shaky shot, and one after it all calmed down
+    assert [n for n, frame in enumerate(frames) if is_cut(frame)] == [5, 10, 27]

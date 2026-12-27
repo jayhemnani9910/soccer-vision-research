@@ -1,5 +1,6 @@
 """Follow people from frame to frame, and find camera cuts."""
 
+from collections import deque
 from dataclasses import dataclass
 
 import cv2
@@ -7,8 +8,11 @@ import numpy as np
 
 from .detect import FrameBoxes
 
-CUT_ALIGN = 0.3  # a pan only shifts the picture (measured: 0.68 and up); after a cut nothing lines up
+CUT_ALIGN = 0.3  # after a cut nothing lines up
+PAN_ALIGN = 0.65  # a pan only shifts the picture (measured: 0.68 and up)
 CUT_CHANGE = 18.0  # mean change in grey level; pans in the same clips stayed under 12
+CUT_JUMP = 1.5  # times the change of the frames just before; a shaky close-up changes as much all the time (up to 1.2)
+CUT_BEFORE = 4  # frames
 SHIRT_MIN_PIXELS = 40
 GRASS_LIKE = 10  # Lab a and b: green this close to the grass at someone's feet is grass, other green may be a shirt
 GREEN_SHIRT = 0.3  # this much of such green makes a green shirt
@@ -46,15 +50,22 @@ def rows_by(labels: np.ndarray) -> dict[int, np.ndarray]:
 class CutFinder:
     def __init__(self):
         self.last = None
+        self.shaking = deque([0.0], CUT_BEFORE)
         self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
 
     def __call__(self, image: np.ndarray) -> bool:
         small = cv2.cvtColor(cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
         last, self.last = self.last, small.astype(np.float32)
-        if last is None or np.abs(self.last - last).mean() < CUT_CHANGE:
+        if last is None:
+            return False
+        change, shaking = np.abs(self.last - last).mean(), max(self.shaking)
+        self.shaking.append(0.0)
+        if change < CUT_CHANGE / CUT_JUMP:  # too little to matter, now or for the next frames
             return False
         _, align = cv2.phaseCorrelate(last, self.last, self.window)
-        return align < CUT_ALIGN
+        if align < PAN_ALIGN:
+            self.shaking[-1] = change
+        return align < CUT_ALIGN and change > max(CUT_CHANGE, CUT_JUMP * shaking)
 
 
 def shirt_colours(image: np.ndarray, box: np.ndarray, grass: np.ndarray) -> np.ndarray:

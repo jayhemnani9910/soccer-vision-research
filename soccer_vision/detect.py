@@ -94,9 +94,8 @@ def find_ball_colour(clip: Clip, detector: Detector) -> None:
         print("  yellow ball: looking for it on repainted pictures", flush=True)
 
 
-def detect(clip: Clip, detector: Detector):
+def detect(clip: Clip, detector: Detector, motion: Motion):
     """Yield (frame number, image, FrameBoxes) for every frame of the clip."""
-    motion = Motion()
     # three things at once: reading, how the camera moves, and the models
     frames = ahead((n, image, motion(image)) for n, image in ahead(clip.frames()))
     frames = with_progress(frames, clip)

@@ -9,8 +9,9 @@ from pathlib import Path
 import torch
 
 from . import finder
-from .detect import Detector, detect, find_ball_colour
+from .detect import BATCH, Detector, detect, find_ball_colour
 from .match import Match, assemble
+from .motion import Motion
 from .pick import weigh
 from .pitch import PitchFinder, find_pitch
 from .spot import HOP, QUICK_HOP, Spotter
@@ -50,16 +51,20 @@ def pick_device() -> str:
 def _follow(clip: Clip, detector, steps: "Steps"):
     """People, cuts and ball candidates. A long video is saved now and then."""
     find_ball_colour(clip, detector)
-    tracker, balls = Tracker(clip.rate), {}
+    tracker, balls, motion, last = Tracker(clip.rate), {}, Motion(), None
     first, saved = clip.start, steps.load(PARTLY)
     if saved:
-        first, balls, tracker = saved
+        first, balls, tracker, motion = saved
         print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}")
-    for n, image, found in ahead(detect(replace(clip, start=first), detector)):
+    for n, image, found in ahead(detect(replace(clip, start=first), detector, motion)):
         tracker.starts_shot(n, image)
-        if (n - first) / clip.fps >= SAVE_EVERY_S:
+        # the models look at a few frames at a time, and a run that goes on must make the same groups
+        if (n - first) / clip.fps >= SAVE_EVERY_S and (n - clip.start) // clip.step % BATCH == 0:
             first = n
-            steps.save(PARTLY, (n, balls, tracker))
+            motion = Motion()  # the other one is already further ahead
+            motion(last)
+            steps.save(PARTLY, (n, balls, tracker, motion))
+        last = image
         tracker.update(n, image, found)
         balls[n] = found.seen
     return tracker.people(), tracker.cuts, balls

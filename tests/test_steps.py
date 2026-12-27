@@ -1,5 +1,6 @@
 import hashlib
 
+import cv2
 import numpy as np
 import pytest
 
@@ -7,7 +8,6 @@ from soccer_vision import analyze, weights
 from soccer_vision.analyze import Steps
 from soccer_vision.detect import FrameBoxes
 from soccer_vision.pick import Seen
-from soccer_vision.track import CutFinder
 from soccer_vision.video import open_clip
 
 
@@ -53,36 +53,38 @@ def test_model_file_must_match_its_hash(monkeypatch, tmp_path):
     assert weights.fetch("x") == tmp_path / "x.pt"
 
 
-def test_a_long_video_goes_on_where_it_was_saved(video, tmp_path, monkeypatch):
-    """Saved in the middle of a shot too: the next run starts there and ends with the same result."""
-    clip, seen = open_clip(video), []
+def test_a_long_video_goes_on_where_it_was_saved(tmp_path, monkeypatch):
+    """Stopped in the middle of a shot while the camera swings: the next run ends with the same result."""
+    dots = np.random.default_rng(0).integers(0, 255, (45, 160, 3), np.uint8).repeat(8, 0).repeat(8, 1)
+    writer = cv2.VideoWriter(str(tmp_path / "pan.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 25, (640, 360))
+    for n in range(75):
+        writer.write(dots[:, 8 * n : 8 * n + 640])
+    writer.release()
+    clip, groups = open_clip(tmp_path / "pan.mp4"), []
 
-    def detector(images):
-        nothing = Seen(np.zeros((0, 5)), np.zeros((0, 4)), np.eye(3))
-        one = FrameBoxes(np.array([[10.0, 10, 40, 90]]), np.array([0.9]), np.array([0]), np.array([[5.0, 5, 0.5]]), nothing)
-        return [one for _ in images]
+    def detector(images, moves, stop=False):
+        groups.append(len(images))
+        if stop and len(groups) > 20:
+            raise KeyboardInterrupt
+        box = np.array([[300.0, 100, 340, 200]])
+        ball = np.zeros((0, 5))
+        return [FrameBoxes(box, np.array([0.9]), np.array([0]), np.zeros((0, 3)), Seen(ball, box, move)) for move in moves]
 
-    def frames(clip, detector, stop_at=None):
-        for n, image in clip.frames():
-            if n == stop_at:
-                raise KeyboardInterrupt
-            seen.append(n)
-            yield n, image, detector([image])[0]
+    def start(folder, stop=False):
+        groups.clear()
+        return analyze._follow(clip, lambda images, moves: detector(images, moves, stop), Steps(tmp_path / folder, clip))
 
     monkeypatch.setattr(analyze, "SAVE_EVERY_S", 0.8)
     monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
-    monkeypatch.setattr(CutFinder, "__call__", lambda self, image: seen[-1] == 25 and len(seen) > 1)
-    monkeypatch.setattr(analyze, "ahead", lambda items: items)
-    monkeypatch.setattr(analyze, "detect", frames)
-    whole = analyze._follow(clip, detector, Steps(tmp_path / "a", clip))
-    monkeypatch.setattr(analyze, "detect", lambda c, d: frames(c, d, stop_at=60))
+    whole = start("a")
     with pytest.raises(KeyboardInterrupt):
-        analyze._follow(clip, detector, Steps(tmp_path / "b", clip))
-    seen.clear()
-    monkeypatch.setattr(analyze, "detect", frames)
-    again = analyze._follow(clip, detector, Steps(tmp_path / "b", clip))
-    assert seen[0] == 40
-    assert again[1] == whole[1] == [25]
+        start("b", stop=True)
+    again = start("b")
+    assert sum(groups) == 75 - 42  # saved at 21 and 42: after 0.8 s, and only between groups of three
+    assert again[1] == whole[1] == []
     assert again[2].keys() == whole[2].keys()
+    for n in whole[2]:
+        assert np.array_equal(again[2][n].motion, whole[2][n].motion)
+    assert abs(whole[2][42].motion[0, 2] + 8) < 0.5
     for field in ("frame", "track", "box"):
         assert np.array_equal(getattr(again[0], field), getattr(whole[0], field))

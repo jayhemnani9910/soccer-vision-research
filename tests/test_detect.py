@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from soccer_vision.detect import FrameBoxes, detect, find_ball_colour, yellow_to_white
+from soccer_vision.motion import Motion
 from soccer_vision.pick import Seen
 from soccer_vision.track import Tracker
 from soccer_vision.video import ahead, open_clip, samples
@@ -67,7 +68,7 @@ def test_only_a_few_pictures_are_held_at_once():
                 yield n, np.zeros((36, 64, 3), np.uint8)
 
     empty = FrameBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), np.zeros((0, 3)))
-    results = ahead(detect(Endless(), lambda images, moves: [empty] * len(images)))
+    results = ahead(detect(Endless(), lambda images, moves: [empty] * len(images), Motion()))
     for _ in range(20):
         next(results)
     time.sleep(0.5)  # time enough to read far too much

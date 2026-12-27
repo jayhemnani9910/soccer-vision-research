@@ -4,10 +4,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .track import People, rows_by
+
 LINK_S = 0.6  # a path may bridge a hole this long
 SPEED = 1.2  # fastest believable move, in frame widths per second (camera moves included)
 JUMP_COST = 0.5  # full-speed moves cost this much score
 HOLE_COST = 0.06  # per frame without a candidate
+SKY = 2.0  # this many person-heights above every head is still normal for a high ball
+SKY_COST = 0.4  # per person-height above that: street lamps and floodlights look like balls
 NEW_PATH_COST = 3.0  # starting somewhere else needs this much evidence
 
 
@@ -17,6 +21,19 @@ class BallPath:
     xy: np.ndarray  # pixels
     score: np.ndarray  # detector score, 0 for filled frames
     seen: np.ndarray  # False where the position is a straight line between two sightings
+
+
+def without_lamps(candidates: dict[int, np.ndarray], people: People) -> dict[int, np.ndarray]:
+    """Lower the score of candidates far above everyone, and drop those with nothing left."""
+    rows_at, kept = rows_by(people.frame), {}
+    for n, found in candidates.items():
+        if n in rows_at and len(found):
+            box = people.box[rows_at[n]]
+            up = (box[:, 1].min() - found[:, 1]) / np.median(box[:, 3] - box[:, 1])
+            score = found[:, 2] - SKY_COST * np.clip(up - SKY, 0, None)
+            found = np.column_stack([found[:, :2], score])[score > 0]
+        kept[n] = found
+    return kept
 
 
 def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: int, cuts: list[int]) -> BallPath:

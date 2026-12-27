@@ -50,13 +50,6 @@ WEIGHTS = {
         "linked from a GPL-3.0 repository; the weights have no licence note of their own",
         "https://github.com/arturxe2/T-DEED",
     ),
-    "match-events": Weight(
-        "tdeed-SoccerNet_big.pt",
-        DRIVE + "16xDauTBTWXLOi3hqg6OwZ8v6ZZEBKDZW",
-        "b9afdc3908ae1625a1241340b4d28de901f566fd370ed9cd82bb80903fe49e62",
-        "linked from a GPL-3.0 repository; the weights have no licence note of their own",
-        "https://github.com/arturxe2/T-DEED",
-    ),
     # Code, not weights: a small layer that T-DEED adapted from a repository without a licence,
     # so it is fetched like the weights and not copied into this repository.
     "gate-shift": Weight(

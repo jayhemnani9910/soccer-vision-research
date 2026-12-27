@@ -9,6 +9,9 @@ from .track import People, rows_by
 PLAYER, GOALKEEPER, REFEREE = range(3)
 MIN_PIECE_S = 0.4  # a shorter run of the other colour is noise, not another person
 LIGHTNESS = 0.5  # shadows change lightness more than colour
+ODD_SHIRT = 0.45  # further from both teams than this share of the gap between them: not a team shirt
+ASIDE = 0.25  # a crop with both teams in it falls between the two colours, not to the side of them
+BEYOND = 1 / 3  # a shirt can look more strongly coloured than its team's average, so that counts less
 
 
 def _scaled(shirts: np.ndarray) -> np.ndarray:
@@ -69,3 +72,34 @@ def settle_roles(people: People) -> np.ndarray:
     votes = np.zeros((people.track.max() + 1, len(ROLES)))
     np.add.at(votes, (people.track, people.role), people.score)
     return votes.argmax(axis=1)
+
+
+def odd_shirts(people: People, colours: np.ndarray) -> np.ndarray:
+    """True per track id for people who wear neither team's shirt. The detector often calls them players."""
+    a, b = _scaled(colours)
+    gap = np.linalg.norm(b - a)
+    odd = np.zeros(people.track.max() + 1, bool)
+    for t, rows in rows_by(people.track).items():
+        shirts = people.shirt[rows]
+        shirts = shirts[~np.isnan(shirts[:, 0])]
+        if not len(shirts):
+            continue
+        shirt = _scaled(np.median(shirts, axis=0)) - a
+        along = shirt @ (b - a) / gap**2  # 0 is team 0, 1 is team 1
+        aside = np.linalg.norm(shirt - along * (b - a)) / gap
+        nearest = min(along, 1 - along)
+        away = np.hypot(aside, nearest if nearest > 0 else nearest * BEYOND)
+        odd[t] = aside > ASIDE and away > ODD_SHIRT
+    return odd
+
+
+def shown_colours(people: People, team: np.ndarray, colours: np.ndarray) -> np.ndarray:
+    """Shirt colours for people to look at: from the largest boxes, where the shirt is least mixed with grass."""
+    shown = colours.copy()
+    height = people.box[:, 3] - people.box[:, 1]
+    for t in (0, 1):
+        rows = np.flatnonzero((team[people.track] == t) & (people.role == PLAYER) & ~np.isnan(people.shirt[:, 0]))
+        if len(rows):
+            large = rows[height[rows] >= np.percentile(height[rows], 80)]
+            shown[t] = np.median(people.shirt[large], axis=0)
+    return shown

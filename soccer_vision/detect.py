@@ -34,7 +34,7 @@ class Detector:
 
     def __call__(self, images: list[np.ndarray]) -> list[FrameBoxes]:
         found = self.model.predict(
-            images, imgsz=IMAGE_SIZE, conf=BALL_MIN, device=self.device, half=self.device != "cpu", verbose=False
+            images, imgsz=IMAGE_SIZE, conf=BALL_MIN, device=self.device, quantize=None if self.device == "cpu" else 16, verbose=False
         )
         return [self._split(r.boxes) for r in found]
 

@@ -157,6 +157,7 @@ class SAM2Model(nn.Module):
         Returns:
             Encoded features tensor
         """
+        image = image.to(next(self.parameters()).device)
         with torch.no_grad():
             features = self.image_encoder(image)
             features = features.unsqueeze(-1).unsqueeze(-1)  # Add spatial dims
@@ -196,19 +197,18 @@ class SAM2Model(nn.Module):
                     box_features = self._extract_box_features(features, prompt['box_coords'])
                     prompt_embedding = box_features
                 else:
-                    prompt_embedding = torch.zeros(1, 512, 1, 1, device=image.device)
+                    prompt_embedding = torch.zeros(1, 512, 1, 1, device=features.device)
                 
                 # Combine with memory if available
                 if use_memory and object_id in self.tracking_states:
                     memory_features = self._get_object_memory(object_id)
                     if memory_features is not None:
-                        prompt_embedding = torch.cat([prompt_embedding, memory_features], dim=1)
+                        prompt_embedding = prompt_embedding + memory_features
                 
                 # Decode mask
-                combined_features = torch.cat([features.flatten(2), prompt_embedding], dim=1)
-                combined_features = combined_features.mean(dim=-1).mean(dim=-1)
+                combined_features = torch.cat([features.flatten(1), prompt_embedding.flatten(1)], dim=1)
                 
-                mask_pred = self.mask_decoder(combined_features)
+                mask_pred = self.mask_decoder(combined_features)[..., None, None]
                 mask_pred = F.interpolate(mask_pred, size=(H, W), mode='bilinear', align_corners=False)
                 
                 # Apply confidence threshold

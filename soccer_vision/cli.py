@@ -62,7 +62,10 @@ def _events(args) -> None:
     if args.team:
         query += " AND team = ?"
         values.append(args.team)
-    for e in db.execute(query + " ORDER BY time", values):
+    found = db.execute(query + " ORDER BY time", values).fetchall()
+    if not found:
+        print("no such events", file=sys.stderr)
+    for e in found:
         who = f"{e['team'] or '-'}{e['player'] or ''}"
         where = "" if e["pitch_x"] is None else f"{e['pitch_x']:6.1f} {e['pitch_y']:6.1f} m"
         print(f"{clock(e['time'])}  {e['event']:<10} {who:<6} {e['score']:.2f}  {where}".rstrip())

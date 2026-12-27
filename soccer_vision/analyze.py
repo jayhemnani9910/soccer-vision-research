@@ -23,7 +23,7 @@ from .weights import WEIGHTS, DownloadError, fetch
 PARTLY = "people and ball, partly"
 SAVE_EVERY_S = 300
 LONG = 5_000  # frames from which it pays to compile the networks for people and ball
-LONG_REST = 25_000  # the same for pitch and events: slower to compile, and used less
+LONG_REST = 40_000  # the same for pitch and events: slower to compile, and used less
 QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date

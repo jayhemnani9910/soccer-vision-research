@@ -71,7 +71,7 @@ class Spotter:
 
     def _windows(self, clip: Clip, total: int):
         """Overlapping windows of small frames. The last one ends with the clip."""
-        black = torch.zeros((3, SIZE[1], SIZE[0]), dtype=torch.uint8)
+        black = torch.zeros((SIZE[1], SIZE[0], 3), dtype=torch.uint8)
         # the network was trained with at most a few black frames before the video starts
         window, start = deque([black] * PAD, maxlen=LENGTH), -PAD
         since = self.hop
@@ -95,12 +95,12 @@ class Spotter:
         for n, image in with_progress(ahead(clip.frames(every)), clip):
             while wanted < total and n - clip.start >= wanted * clip.fps / RATE - clip.step / 2:
                 small = cv2.cvtColor(cv2.resize(image, SIZE), cv2.COLOR_BGR2RGB)
-                yield torch.from_numpy(small).permute(2, 0, 1)
+                yield torch.from_numpy(small)
                 wanted += 1
 
     @torch.inference_mode()
     def _run(self, images: torch.Tensor) -> np.ndarray:
-        x = (images.to(self.device).float() / 255 - self.mean) / self.std
+        x = (images.to(self.device).permute(0, 3, 1, 2).float() / 255 - self.mean) / self.std
         with torch.autocast("cuda", enabled=self.device != "cpu"):
             classes, offsets = self.net(x[None])
         classes = classes[0].float().softmax(-1).cpu().numpy()

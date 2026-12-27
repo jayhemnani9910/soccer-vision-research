@@ -52,3 +52,11 @@ def test_progress_says_how_far_along(video, capsys):
     lines = capsys.readouterr().out.splitlines()
     assert lines[24].startswith("  50%, about 0 min left")
     assert lines[-1].startswith("  100%")
+
+
+def test_a_pan_is_not_a_cut():
+    wide = cv2.GaussianBlur(np.random.default_rng(0).integers(0, 255, (180, 900, 3), np.uint8), (0, 0), 6)
+    wide = cv2.normalize(wide, None, 0, 255, cv2.NORM_MINMAX)
+    is_cut = CutFinder()
+    assert not any(is_cut(wide[:, x : x + 320]) for x in range(0, 500, 10))
+    assert is_cut(wide[::-1, :320])

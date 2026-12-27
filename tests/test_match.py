@@ -72,6 +72,8 @@ def test_without_the_pitch_there_are_still_teams(clip, squad):
     assert np.isnan(match.place).all()
     assert match.events[0].team == 0
     assert np.isnan(match.events[0].x)
+    # the keeper and the referee cannot be told apart, but they are in neither team
+    assert np.bincount(match.team[1:] + 1).tolist() == [2, 6, 6]
 
 
 def test_track_that_jumps_to_an_opponent_is_split():

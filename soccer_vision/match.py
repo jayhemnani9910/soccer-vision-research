@@ -75,7 +75,8 @@ def assemble(
         team = np.full(len(role), -1)
     place = locate(people.frame, people.feet, cameras)
     if colours is not None:
-        role = _odd_roles(people, place, role, odd_shirts(people, colours))
+        odd = odd_shirts(people, colours)
+        role, team = _odd_roles(people, place, role, odd), np.where(odd, -1, team)
     people, place, role, team = _join(people, place, role, team, clip, cuts)
     if colours is not None:
         colours = shown_colours(people, team, colours)

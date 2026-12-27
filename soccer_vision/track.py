@@ -7,7 +7,8 @@ import numpy as np
 
 from .detect import FrameBoxes
 
-CUT_CORRELATION = 0.5  # colour histograms of neighbouring frames less alike than this mean a cut
+CUT_ALIGN = 0.3  # a pan only shifts the picture (measured: 0.68 and up); after a cut nothing lines up
+CUT_CHANGE = 18.0  # mean change in grey level; pans in the same clips stayed under 12
 SHIRT_MIN_PIXELS = 40
 
 
@@ -41,12 +42,15 @@ def rows_by(labels: np.ndarray) -> dict[int, np.ndarray]:
 class CutFinder:
     def __init__(self):
         self.last = None
+        self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
 
     def __call__(self, image: np.ndarray) -> bool:
-        small = cv2.cvtColor(cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
-        hist = cv2.calcHist([small], [0, 1, 2], None, [16, 8, 8], [0, 180, 0, 256, 0, 256])
-        last, self.last = self.last, hist
-        return last is not None and cv2.compareHist(last, hist, cv2.HISTCMP_CORREL) < CUT_CORRELATION
+        small = cv2.cvtColor(cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        last, self.last = self.last, small.astype(np.float32)
+        if last is None or np.abs(self.last - last).mean() < CUT_CHANGE:
+            return False
+        _, align = cv2.phaseCorrelate(last, self.last, self.window)
+        return align < CUT_ALIGN
 
 
 def shirt_colour(image: np.ndarray, box: np.ndarray) -> np.ndarray:

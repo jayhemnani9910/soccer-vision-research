@@ -10,6 +10,7 @@ import numpy as np
 
 from .detect import ROLES
 from .match import Match, possession
+from .track import rows_by
 from .weights import WEIGHTS
 
 FILE = "match.db"
@@ -65,8 +66,8 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
         db.executescript(TABLES)
         db.executemany("INSERT INTO info VALUES (?, ?)", [(k, json.dumps(v)) for k, v in info.items()])
         db.executemany("INSERT INTO cuts VALUES (?, ?)", [(n, n / fps) for n in match.cuts])
-        for player in np.unique(people.track).tolist():
-            seen = people.frame[people.track == player]
+        for player, rows in rows_by(people.track).items():
+            seen = people.frame[rows]
             row = (player, ROLES[match.role[player]], team_name(match.team[player]))
             row += (seen[0] / fps, seen[-1] / fps, len(seen))
             db.execute("INSERT INTO players VALUES (?, ?, ?, ?, ?, ?)", row)

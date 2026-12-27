@@ -88,6 +88,7 @@ class Tracker:
             track_activation_threshold=0.5,
             high_conf_det_threshold=0.4,
             minimum_iou_threshold_first_assoc=0.1,
+            cmc_downscale=3,  # a third faster than 2 and just as good on labelled clips; 4 is worse
         )
 
     def update(self, n: int, image: np.ndarray, found: FrameBoxes) -> None:

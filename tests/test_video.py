@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from soccer_vision.track import CutFinder
-from soccer_vision.video import is_link, open_clip, with_progress
+from soccer_vision.video import ahead, is_link, open_clip, with_progress
 
 
 def test_reads_every_frame_with_file_frame_numbers(video):
@@ -60,3 +60,17 @@ def test_a_pan_is_not_a_cut():
     is_cut = CutFinder()
     assert not any(is_cut(wide[:, x : x + 320]) for x in range(0, 500, 10))
     assert is_cut(wide[::-1, :320])
+
+
+def test_ahead_keeps_order_passes_errors_and_can_be_left():
+    assert list(ahead(iter(range(100)), 3)) == list(range(100))
+
+    def broken():
+        yield 1
+        raise ValueError("bad frame")
+
+    with pytest.raises(ValueError, match="bad frame"):
+        list(ahead(broken()))
+    items = ahead(iter(range(100)), 2)
+    assert next(items) == 0
+    items.close()  # must not hang on the full queue

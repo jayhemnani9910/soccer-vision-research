@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .video import Clip, with_progress
+from .video import Clip, ahead, with_progress
 from .weights import fetch
 
 IMAGE_SIZE = 1280
@@ -55,7 +55,7 @@ class Detector:
 def detect(clip: Clip, detector: Detector):
     """Yield (frame number, image, FrameBoxes) for every frame of the clip."""
     batch = []
-    for item in with_progress(clip.frames(), clip):
+    for item in with_progress(ahead(clip.frames()), clip):
         batch.append(item)
         if len(batch) == BATCH:
             yield from _run(batch, detector)

@@ -1,5 +1,7 @@
 """Reading video files, and fetching a link with yt-dlp."""
 
+import queue
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -72,6 +74,43 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
     return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / 25)))
 
 
+def ahead(items: Iterator, size: int = 8) -> Iterator:
+    """The same items, but fetched in a second thread, so the next one is ready when it is asked for."""
+    ready, stop, end = queue.Queue(size), threading.Event(), object()
+
+    def put(item) -> bool:
+        while not stop.is_set():
+            try:
+                ready.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                pass
+        return False
+
+    def work():
+        try:
+            for item in items:
+                if not put((item, None)):
+                    return
+            put((end, None))
+        except BaseException as e:  # raised again below, in the thread that waits for the item
+            put((end, e))
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    try:
+        while True:
+            item, error = ready.get()
+            if error:
+                raise error
+            if item is end:
+                return
+            yield item
+    finally:
+        stop.set()
+        thread.join()
+
+
 def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:
     """Pass frames on, and say now and then how far along they are. Items start with the frame number."""
     began = last = time.monotonic()
@@ -97,6 +136,7 @@ def download(url: str, folder: Path) -> Path:
         # no sound is needed, and separate video streams go above 720p without merging
         "format": "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]/best[height<=1080]/best",
         "noplaylist": True,
+        "restrictfilenames": True,
     }
     with yt_dlp.YoutubeDL(options) as ydl:
         info = ydl.extract_info(url, download=True)

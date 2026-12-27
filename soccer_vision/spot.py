@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from .vendor.tdeed.model import TDEED
-from .video import Clip, with_progress
+from .video import Clip, ahead, with_progress
 from .weights import fetch
 
 LABELS = "pass|drive|header|high pass|out|cross|throw-in|shot|block|tackle|free kick|goal".split("|")
@@ -50,7 +50,7 @@ class Spotter:
         total = max(1, int((clip.stop - clip.start) / clip.fps * RATE))
         scores = np.zeros((total, len(LABELS) + 1))
         seen = np.zeros(total)
-        for start, images in self._windows(clip, total):
+        for start, images in ahead(self._windows(clip, total), 2):
             found = self._run(images)
             lo, hi = max(0, start), min(total, start + LENGTH)
             scores[lo:hi] += found[lo - start : hi - start]

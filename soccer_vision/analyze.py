@@ -12,7 +12,7 @@ from .pitch import PitchFinder, find_pitch
 from .spot import Spotter
 from .store import save
 from .track import Tracker
-from .video import Clip, download, is_link, open_clip
+from .video import Clip, ahead, download, is_link, open_clip
 from .weights import WEIGHTS
 
 
@@ -22,7 +22,7 @@ def pick_device() -> str:
 
 def _follow(clip: Clip, device: str):
     detector, tracker, balls = Detector(device), Tracker(clip.rate), {}
-    for n, image, found in detect(clip, detector):
+    for n, image, found in ahead(detect(clip, detector)):
         tracker.update(n, image, found)
         balls[n] = found.ball
     return tracker.people(), tracker.cuts, balls

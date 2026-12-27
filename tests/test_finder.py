@@ -15,3 +15,15 @@ def test_without_the_extra_models_the_detector_has_to_do():
     assert [s.ball.tolist() for s in seen] == [[[100, 100, 0.4, 0, 0]], []]
     # the picture moved 8 pixels to the right
     assert np.allclose(seen[1].motion @ [300, 200, 1], [308, 200, 1], atol=0.5)
+
+
+def test_the_extra_models_run_only_when_the_detector_is_unsure():
+    calls = []
+    finder = BallFinder("cpu", MODELS)
+    finder.small = lambda pictures, least: calls.append(len(pictures)) or [np.zeros((0, 6))] * len(pictures)
+    pictures, still, nobody = upload([np.zeros((36, 64, 3), np.uint8)] * 2, "cpu"), [np.eye(3)] * 2, [np.zeros((0, 4))] * 2
+    sure, weak = np.array([[10.0, 10, 0.9]]), np.array([[10.0, 10, 0.3]])
+    finder(pictures, still, [sure, sure], nobody)
+    assert not calls
+    finder(pictures, still, [sure, weak], nobody)
+    assert calls == [2]

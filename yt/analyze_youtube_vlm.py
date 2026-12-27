@@ -31,7 +31,6 @@ except Exception:
 # Config
 # -----------------------------
 OUTPUT_DIR = Path("vlm_outputs")
-OUTPUT_DIR.mkdir(exist_ok=True)
 
 DB_PATH = OUTPUT_DIR / "video_analytics.db"
 
@@ -40,6 +39,7 @@ SCENE_CHANGE_METHOD = "content-diff"  # "content-diff" (opencv histogram) or "hi
 HIST_THRESHOLD = 0.6  # for hist-threshold
 CONTENT_DIFF_THRESHOLD = 0.05  # for content-diff
 FALLBACK_EVERY_N_SECONDS = 15  # if no scene cut found for this long, force a frame
+MIN_KEYFRAME_GAP_SECONDS = 1.0  # a panning camera changes every frame; skip cuts sooner than this
 
 # VLM backends
 # Set one of: "qwen2vl" or "openai"
@@ -77,7 +77,8 @@ def extract_frames(
     scene_change_method: str = SCENE_CHANGE_METHOD,
     hist_threshold: float = HIST_THRESHOLD,
     content_diff_threshold: float = CONTENT_DIFF_THRESHOLD,
-    fallback_every_n_seconds: int = FALLBACK_EVERY_N_SECONDS
+    fallback_every_n_seconds: int = FALLBACK_EVERY_N_SECONDS,
+    min_gap_seconds: float = MIN_KEYFRAME_GAP_SECONDS
 ) -> List[Dict[str, Any]]:
     """
     Extract key frames based on scene changes + fallback sampling.
@@ -95,21 +96,16 @@ def extract_frames(
         raise RuntimeError("Cannot open video")
 
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    duration_s = total_frames / fps if fps > 0 else 0.0
 
     last_frame = None
     last_hist = None
-    last_keyframe_info = None
     frames = []
-    scene_id = 0
-    last_keyframe_time = 0.0
 
     out_frames_dir = out_dir / "frames"
     out_frames_dir.mkdir(parents=True, exist_ok=True)
 
     def save_frame(frame_idx: int, ts: float, change_reason: str, frame):
-        nonlocal scene_id, last_keyframe_time
+        scene_id = len(frames)
         filename = out_frames_dir / f"scene_{scene_id:04d}_frame_{frame_idx:06d}.png"
         cv2.imwrite(str(filename), frame)
         frames.append({
@@ -119,8 +115,6 @@ def extract_frames(
             "image_path": str(filename),
             "change_reason": change_reason
         })
-        last_keyframe_time = ts
-        return filename
 
     frame_idx = 0
     while True:
@@ -128,6 +122,7 @@ def extract_frames(
         if not ret:
             break
         ts = frame_idx / fps
+        is_cut = False
 
         if scene_change_method == "hist-threshold":
             hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
@@ -135,9 +130,7 @@ def extract_frames(
             hist = cv2.normalize(hist, hist).flatten()
             if last_hist is not None:
                 diff = 1 - cv2.compareHist(last_hist, hist, cv2.HISTCMP_CORREL)
-                if diff >= hist_threshold:
-                    scene_id += 1
-                    save_frame(frame_idx, ts, change_reason="scene-cut", frame=frame)
+                is_cut = diff >= hist_threshold
             last_hist = hist
 
         elif scene_change_method == "content-diff":
@@ -145,39 +138,22 @@ def extract_frames(
                 diff = cv2.cvtColor(cv2.absdiff(last_frame, frame), cv2.COLOR_BGR2GRAY)
                 # ignore small per-pixel noise before counting changed pixels
                 _, diff = cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)
-                non_zero = cv2.countNonZero(diff)
-                total_pixels = diff.shape[0] * diff.shape[1]
-                ratio = (non_zero / float(total_pixels)) if total_pixels > 0 else 0.0
-                if ratio >= content_diff_threshold:
-                    scene_id += 1
-                    save_frame(frame_idx, ts, change_reason="scene-cut", frame=frame)
+                is_cut = cv2.countNonZero(diff) / diff.size >= content_diff_threshold
             last_frame = frame
 
         else:
             raise ValueError("Unknown scene change method")
 
+        # always keep the first frame, then cuts, then a periodic frame if no cut for a long time
+        since_last = ts - frames[-1]["timestamp_s"] if frames else None
+        if since_last is None or since_last >= fallback_every_n_seconds:
+            save_frame(frame_idx, ts, change_reason="fallback", frame=frame)
+        elif is_cut and since_last >= min_gap_seconds:
+            save_frame(frame_idx, ts, change_reason="scene-cut", frame=frame)
+
         frame_idx += 1
 
-        # fallback periodic frame if no cut for long time
-        if (ts - last_keyframe_time) >= fallback_every_n_seconds:
-            scene_id += 1
-            save_frame(frame_idx-1, ts, change_reason="fallback", frame=frame)
-
     cap.release()
-    # Ensure we always include the first frame
-    if not frames or frames[0]["frame_idx"] != 0:
-        cap2 = cv2.VideoCapture(str(video_path))
-        ret, first = cap2.read()
-        if ret:
-            save_frame(0, 0.0, change_reason="fallback", frame=first)
-        cap2.release()
-
-    # sort frames by timestamp
-    frames.sort(key=lambda x: x["timestamp_s"])
-    # reset scene_id as strictly increasing w.r.t sorted frames
-    for i, f in enumerate(frames):
-        f["scene_id"] = i
-
     return frames
 
 
@@ -497,6 +473,7 @@ def run_agent(vlm, image_path: Path, system_prompt: str, user_prompt: str) -> Di
 def analyze_youtube(url: str):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
+        OUTPUT_DIR.mkdir(exist_ok=True)
         video_path = ensure_video_downloaded(url, tmp)
         frames = extract_frames(video_path, OUTPUT_DIR)
 

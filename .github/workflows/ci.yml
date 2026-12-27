@@ -16,6 +16,21 @@ jobs:
       # Syntax errors and undefined names only. The full default rule set reports ~420 style findings.
       - run: ruff check --select E9,F63,F7,F82 .
 
+  tool:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install
+        run: pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple -e ".[dev]"
+      # No model files are downloaded here: the tests cover everything around the models
+      - name: Test
+        run: python -m pytest -q
+      - name: Command line
+        run: soccer-vision --help
+
   yt:
     runs-on: ubuntu-latest
     steps:

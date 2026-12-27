@@ -1,0 +1,124 @@
+"""Command line: soccer-vision analyze, show, events, export."""
+
+import argparse
+import sys
+from pathlib import Path
+
+
+def clock(seconds: float) -> str:
+    minutes, seconds = divmod(round(seconds, 1), 60)
+    return f"{int(minutes):02d}:{seconds:04.1f}"
+
+
+def _analyze(args) -> None:
+    from .analyze import analyze
+    from .draw import draw
+    from .store import ANNOTATED
+
+    out = Path(args.out)
+    match, path = analyze(args.source, out, args.start, args.duration, args.device)
+    if not args.no_video:
+        print("drawing ...", flush=True)
+        draw(match, out / ANNOTATED)
+    print()
+    _show(argparse.Namespace(result=path))
+    print(f"\nSaved in {out}")
+
+
+def _show(args) -> None:
+    from .store import open_result, read_info
+
+    db = open_result(args.result)
+    info = read_info(db)
+    frames = max(1, info["frames"])
+    print(f"Video     {info['source']}")
+    print(f"Part      {clock(info['from_s'])} to {clock(info['to_s'])}, {info['frames']} frames, {_count(db, 'cuts')} camera cuts")
+    print(f"Ball      seen in {info['frames_with_ball'] / frames:.0%} of frames")
+    print(f"Pitch     placed in {info['frames_with_pitch'] / frames:.0%} of frames")
+    at_ball = info["frames_at_ball"]
+    known = sum(at_ball.values())
+    for team, colour in (info["shirts"] or {}).items():
+        tracks = db.execute("SELECT count(*) FROM players WHERE team = ?", (team,)).fetchone()[0]
+        share = f", at the ball in {at_ball[team]} of {known} frames ({at_ball[team] / known:.0%})" if known else ""
+        print(f"Team {team}    shirt {colour}, {tracks} tracks{share}")
+    counts = db.execute("SELECT event, count(*) FROM events GROUP BY event ORDER BY 2 DESC").fetchall()
+    print("Events    " + (", ".join(f"{n} {event}" for event, n in counts) or "none"))
+    for note in info["notes"]:
+        print(f"Note      {note}")
+
+
+def _count(db, table: str) -> int:
+    return db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+
+def _events(args) -> None:
+    from .store import open_result
+
+    db = open_result(args.result)
+    query, values = "SELECT * FROM events WHERE score >= ?", [args.min_score]
+    if args.type:
+        query += f" AND event IN ({', '.join('?' * len(args.type))})"
+        values += args.type
+    if args.team:
+        query += " AND team = ?"
+        values.append(args.team)
+    for e in db.execute(query + " ORDER BY time", values):
+        who = f"{e['team'] or '-'}{e['player'] or ''}"
+        where = "" if e["pitch_x"] is None else f"{e['pitch_x']:6.1f} {e['pitch_y']:6.1f} m"
+        print(f"{clock(e['time'])}  {e['event']:<10} {who:<6} {e['score']:.2f}  {where}".rstrip())
+
+
+def _export(args) -> None:
+    from .store import export, open_result
+
+    result = Path(args.result)
+    folder = Path(args.out) if args.out else (result if result.is_dir() else result.parent) / "csv"
+    for path in export(open_result(result), folder):
+        print(path)
+
+
+def parser() -> argparse.ArgumentParser:
+    from .match import SHOWN
+
+    main = argparse.ArgumentParser(prog="soccer-vision", description="Players, ball, teams and events from a soccer video.")
+    commands = main.add_subparsers(required=True, metavar="command")
+
+    p = commands.add_parser("analyze", help="analyse a video file or link")
+    p.add_argument("source", help="video file, or a YouTube link")
+    p.add_argument("-o", "--out", required=True, help="folder for the results")
+    p.add_argument("--start", type=float, default=0, metavar="S", help="start this many seconds in")
+    p.add_argument("--duration", type=float, metavar="S", help="stop after this many seconds")
+    p.add_argument("--device", help="cuda:0 or cpu (default: the graphics card if there is one)")
+    p.add_argument("--no-video", action="store_true", help="do not write annotated.mp4")
+    p.set_defaults(run=_analyze)
+
+    p = commands.add_parser("show", help="summary of a finished analysis")
+    p.add_argument("result", help="the results folder")
+    p.set_defaults(run=_show)
+
+    p = commands.add_parser("events", help="list the events")
+    p.add_argument("result", help="the results folder")
+    p.add_argument("--type", action="append", choices=sorted(SHOWN), help="only this event; can be repeated")
+    p.add_argument("--team", choices=["A", "B"])
+    p.add_argument("--min-score", type=float, default=0, metavar="N", help="only events the model scored this high")
+    p.set_defaults(run=_events)
+
+    p = commands.add_parser("export", help="write the tables as CSV files")
+    p.add_argument("result", help="the results folder")
+    p.add_argument("-o", "--out", help="folder for the files (default: csv inside the results folder)")
+    p.set_defaults(run=_export)
+    return main
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        args.run(args)
+    except (ValueError, RuntimeError, OSError) as e:
+        print(f"soccer-vision: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

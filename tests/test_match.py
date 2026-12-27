@@ -1,0 +1,225 @@
+import numpy as np
+import pytest
+from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
+
+from soccer_vision.ground import Fit, fill_between, steady, to_pitch
+from soccer_vision.match import assemble, frames_at_ball
+from soccer_vision.rejoin import rejoin
+from soccer_vision.spot import Hit, peaks
+from soccer_vision.teams import GOALKEEPER, REFEREE, split_by_shirt, team_colours
+
+
+def number_at(match, x, y):
+    """The player number of whoever stands at (x, y) metres."""
+    return int(match.people.track[np.nanargmin(np.linalg.norm(match.place - [x, y], axis=1))])
+
+
+def ball_at(x, y, frames=range(FRAMES)):
+    return {n: np.array([[16 * x + 960, 16 * y + 540, 0.8]]) for n in frames}
+
+
+def test_everyone_gets_the_right_role_and_team(clip, fits, squad):
+    match = assemble(clip, squad, [], {}, fits, [])
+    assert len(match.role) - 1 == 14
+    keeper, referee = number_at(match, -50, 0), number_at(match, 0, 0)
+    assert match.role[keeper] == GOALKEEPER
+    assert match.role[referee] == REFEREE
+    assert match.team[referee] == -1
+    red, white = number_at(match, -40, -15), number_at(match, -25, -12)
+    assert match.team[[red, white, keeper]].tolist() == [0, 1, 0]
+
+
+def test_keeper_in_a_shirt_like_the_other_team(clip, fits):
+    """Seen in real clips: a grey keeper behind the red team, playing against white."""
+    grey = [190.0, 128, 130]
+    rows = people(
+        *(person(i, -40 + 3 * i, 5 * i - 15, RED) for i in range(6)),
+        *(person(10 + i, -25 + 3 * i, 5 * i - 12, WHITE) for i in range(6)),
+        person(20, -50, 0, grey),
+    )
+    match = assemble(clip, rows, [], {}, fits, [])
+    keeper = number_at(match, -50, 0)
+    assert (match.role[keeper], match.team[keeper]) == (GOALKEEPER, 0)
+
+
+def test_referee_near_the_goal_is_not_a_second_keeper(clip, fits, squad):
+    corner = people(person(40, -43, 6, [20.0, 128, 128], role=REFEREE))
+    both = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(corner, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, both, [], {}, fits, [])
+    assert match.role[number_at(match, -43, 6)] == REFEREE
+    assert match.role[number_at(match, -50, 0)] == GOALKEEPER
+
+
+def test_event_goes_to_the_player_at_the_ball(clip, fits, squad):
+    hits = [Hit(2.0, "pass", 0.9), Hit(2.1, "drive", 0.5), Hit(4.0, "pass", 0.2), Hit(5.0, "goal", 0.9)]
+    match = assemble(clip, squad, [], ball_at(-40, -15), fits, hits)
+    # one moment is one event, weak ones are left out, and goals are not trusted
+    assert [(e.label, e.time) for e in match.events] == [("pass", 2.0)]
+    event = match.events[0]
+    assert event.player == number_at(match, -40, -15)
+    assert event.team == 0
+    assert (event.x, event.y) == pytest.approx((-40, -15))
+    assert frames_at_ball(match) == [FRAMES, 0]
+
+
+def test_event_between_two_opponents_names_nobody(clip, fits, squad):
+    rows = people(
+        *(person(i, 3 * i, 20, RED) for i in range(4)),
+        *(person(10 + i, 3 * i, -20, WHITE) for i in range(4)),
+        person(5, -10, 0, RED),
+        person(15, -9, 0, WHITE),
+    )
+    event = assemble(clip, rows, [], ball_at(-9.5, 0), fits, [Hit(2.0, "pass", 0.9)]).events[0]
+    assert (event.player, event.team) == (-1, -1)
+
+
+def test_no_events_next_to_a_cut_or_in_a_close_up(clip, fits, squad):
+    hits = [Hit(2.0, "pass", 0.9)]
+    assert not assemble(clip, squad, [60], ball_at(-40, -15), fits, hits).events
+    few = people(person(0, 0, 0, RED), person(1, 5, 0, WHITE))
+    assert not assemble(clip, few, [], ball_at(0, 0), fits, hits).events
+
+
+def test_nothing_found_at_all(clip):
+    empty = people(person(0, 0, 0, RED)).__class__(*(np.zeros((0, *s)) for s in ((), (), (4,), (), (), (3,))))
+    match = assemble(clip, empty, [], {}, {}, [Hit(2.0, "pass", 0.9)])
+    assert len(match.people) == 0
+    assert match.events == []
+    assert frames_at_ball(match) == [0, 0]
+
+
+def test_without_the_pitch_there_are_still_teams(clip, squad):
+    match = assemble(clip, squad, [], ball_at(-40, -15), {}, [Hit(2.0, "pass", 0.9)])
+    assert np.isnan(match.place).all()
+    assert match.events[0].team == 0
+    assert np.isnan(match.events[0].x)
+    # the keeper and the referee cannot be told apart, but they are in neither team
+    assert np.bincount(match.team[1:] + 1).tolist() == [2, 6, 6]
+
+
+def test_event_is_not_given_to_the_receiver(clip, fits, squad):
+    ball = {**ball_at(-40, -15, range(51)), **ball_at(-25, -12, range(51, FRAMES))}
+    match = assemble(clip, squad, [], ball, fits, [Hit(2.0, "pass", 0.9)])
+    assert match.events[0].player == number_at(match, -40, -15)
+
+
+def test_ball_between_two_team_mates_still_counts_for_the_team(clip, fits, squad):
+    mate = people(person(7, -39, -15, RED))
+    rows = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(mate, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], ball_at(-39.5, -15), fits, [])
+    assert frames_at_ball(match) == [FRAMES, 0]
+    assert {player for player, _ in match.holder.values()} == {-1}
+
+
+def test_one_player_is_never_in_two_places(clip):
+    """A track that loses the pitch keeps going, so a new track beside it is someone else."""
+    rows = people(person(0, 0, 0, RED, frames=range(60)), person(1, 1, 0, RED, frames=range(50, 100)))
+    place = np.where((rows.track == 0) & (rows.frame > 40), np.nan, rows.track.astype(float))
+    joined = rejoin(rows, np.column_stack([place, place]), np.array([0, 0]), 25, [])
+    assert len(set(joined.tolist())) == 2
+
+
+def test_no_shirt_seen_means_no_team(clip, fits, squad):
+    hidden = people(person(8, 20, 20, [np.nan] * 3))
+    rows = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(hidden, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], {}, fits, [])
+    assert match.team[number_at(match, 20, 20)] == -1
+
+
+def test_referee_passing_the_goal_stays_referee(clip, fits, squad):
+    keep = squad.track != 20
+    rows = squad.__class__(*(getattr(squad, f)[keep] for f in squad.__dataclass_fields__))
+    passing = people(person(40, -50, 1, [20.0, 128, 128], role=REFEREE, frames=range(12)))
+    rows = squad.__class__(*(np.concatenate([getattr(rows, f), getattr(passing, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], {}, fits, [])
+    assert match.role[number_at(match, -50, 1)] == REFEREE
+
+
+def test_yellow_players_called_referee_by_the_detector(clip, fits):
+    red = [person(i, -40 + 3 * i, 5 * i - 15, RED) for i in range(6)]
+    yellow = [person(10 + i, -25 + 3 * i, 5 * i - 12, YELLOW, role=REFEREE if i < 3 else 0) for i in range(6)]
+    match = assemble(clip, people(*red, *yellow, person(30, 0, 25, BLACK, role=REFEREE)), [], {}, fits, [])
+    assert match.role[number_at(match, -25, -12)] == 0
+    assert match.team[number_at(match, -25, -12)] == 1
+    assert match.role[number_at(match, 0, 25)] == REFEREE
+
+
+def test_camera_that_jumps_is_a_wrong_fit(clip, fits, squad):
+    flipped = Fit(MATRIX @ np.diag([-1.0, -1, 1]), np.array([0, -140, -15]), 0.3)
+    match = assemble(clip, squad, [], {}, {**fits, 100: flipped}, [])
+    assert number_at(match, -40, -15) == number_at(assemble(clip, squad, [], {}, fits, []), -40, -15)
+    placed = match.place[~np.isnan(match.place[:, 0])]
+    assert (np.abs(placed[:, 1]) < 16).all()
+    # another shot may come from another camera
+    assert steady({0: fits[0], 10: fits[0], 20: fits[0], 100: flipped}, [90]).keys() == {0, 10, 20, 100}
+
+
+def test_only_one_goalkeeper_at_each_end(clip, fits, squad):
+    near = person(31, -43.5, 1, BLACK)
+    rows = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(people(near), f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, rows, [], {}, fits, [])
+    assert match.role[number_at(match, -50, 0)] == GOALKEEPER
+    assert match.role[number_at(match, -43.5, 1)] == REFEREE
+    assert match.team[number_at(match, -43.5, 1)] == -1
+
+
+def test_ball_in_the_air_has_no_place_on_the_pitch(clip, fits, squad):
+    match = assemble(clip, squad, [], ball_at(56, 33, range(100)) | ball_at(58, 33, range(100, 200)), fits, [Hit(2.0, "cross", 0.9)])
+    known = ~np.isnan(match.ball_place[:, 0])
+    assert known[:90].all() and not known[110:].any()
+
+
+def test_event_happens_where_the_player_stands(clip, fits, squad):
+    match = assemble(clip, squad, [], ball_at(-39.5, -16), fits, [Hit(2.0, "pass", 0.9)])
+    assert (match.events[0].x, match.events[0].y) == pytest.approx((-40, -15))
+
+
+def test_one_kind_of_shirt_is_not_two_teams(clip, fits):
+    noise = np.random.default_rng(0)
+    same = people(*(person(i, 4 * i - 16, i, RED) for i in range(8)))
+    same.shirt = same.shirt + noise.normal(0, 3, same.shirt.shape)
+    # everyone also differs a little from the others
+    same.shirt += noise.normal(0, 3, (8, 3))[same.track]
+    match = assemble(clip, same, [], {}, fits, [])
+    assert match.colours is None
+    assert len(set(match.people.track.tolist())) == 8
+
+
+def test_track_that_jumps_to_an_opponent_is_split():
+    rows = people(
+        person(0, 0, 0, RED, frames=range(100)) + person(0, 1, 0, WHITE, frames=range(100, 200)),
+        *(person(i, 5 * i, 5, RED) for i in range(1, 4)),
+        *(person(i, 5 * i, -5, WHITE) for i in range(4, 7)),
+    )
+    fixed, team = split_by_shirt(rows, team_colours(rows, 25), 25)
+    first, second = fixed.track[fixed.frame == 50][0], fixed.track[fixed.frame == 150][0]
+    assert first != second
+    assert (team[first], team[second]) == (0, 1)
+
+
+def test_rejoin_needs_same_team_reach_and_no_cut():
+    rows = people(person(0, 0, 0, RED, frames=range(50)), person(1, 4, 0, RED, frames=range(75, 125)))
+    place = np.array([[0.0, 0] if t == 0 else [4.0, 0] for t in rows.track])
+
+    def tracks(place=place, group=(0, 0), cuts=()):
+        return len(set(rejoin(rows, place, np.array(group), 25, list(cuts)).tolist()))
+
+    assert tracks() == 1
+    assert tracks(group=(0, 1)) == 2
+    assert tracks(cuts=[60]) == 2
+    assert tracks(place=place * 10) == 2  # 40 m in one second
+
+
+def test_camera_is_filled_in_only_over_short_gaps_in_one_shot(clip):
+    moved = MATRIX + [[0, 0, 100], [0, 0, 0], [0, 0, 0]]
+    fits = {0: Fit(MATRIX, None, 1), 10: Fit(moved, None, 1), 100: Fit(MATRIX, None, 1)}
+    full = fill_between(fits, clip, [])
+    assert sorted(full) == [*range(11), 100]
+    assert to_pitch(full[5], np.array([[1010.0, 540]])) == pytest.approx(np.array([[0.0, 0]]))
+    assert sorted(fill_between(fits, clip, [5])) == [0, 10, 100]
+
+
+def test_peaks_fade_their_neighbours():
+    scores = np.zeros(100)
+    scores[[20, 22, 60]] = 0.9, 0.8, 0.5
+    assert [i for i, _ in peaks(scores, 12, 0.3)] == [20, 60]

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soccer-vision"
+version = "0.1.0"
+description = "Players, ball, teams and events from a soccer match video, with local models"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "soccer_vision/vendor/*/LICENSE*"]
+authors = [{ name = "Jay Hemnani" }]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "scikit-learn",
+    "scipy",
+    "timm",
+    "torch>=2.6",
+    "torchvision",
+    "trackers>=2.7",
+    "ultralytics>=8.4.262",
+    "yt-dlp",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+soccer-vision = "soccer_vision.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/jayhemnani9910/soccer-vision-research"
+
+[tool.setuptools.packages.find]
+include = ["soccer_vision*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

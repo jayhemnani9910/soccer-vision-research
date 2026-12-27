@@ -1,0 +1,92 @@
+import csv
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+from conftest import FRAMES
+
+from soccer_vision import cli
+from soccer_vision.draw import draw
+from soccer_vision.match import assemble
+from soccer_vision.spot import Hit
+from soccer_vision.store import open_result, read_info, save
+from soccer_vision.video import open_clip
+
+
+@pytest.fixture
+def result(clip, fits, squad, tmp_path):
+    ball = {n: np.array([[320.0, 300, 0.8]]) for n in range(FRAMES)}  # at the first red player's feet
+    match = assemble(clip, squad, [], ball, fits, [Hit(2.0, "pass", 0.9), Hit(6.0, "shot", 0.6)])
+    save(match, "match.mp4", tmp_path, ["a note"])
+    return tmp_path
+
+
+def test_saved_numbers(result):
+    db = open_result(result)
+    info = read_info(db)
+    assert info["frames"] == FRAMES
+    assert info["frames_at_ball"] == {"A": FRAMES, "B": 0}
+    assert db.execute("SELECT count(*) FROM positions").fetchone()[0] == 14 * FRAMES
+    roles = dict(db.execute("SELECT role, count(*) FROM players GROUP BY role").fetchall())
+    assert roles == {"player": 12, "goalkeeper": 1, "referee": 1}
+    event = db.execute("SELECT * FROM events ORDER BY time").fetchone()
+    holder = db.execute("SELECT player FROM ball WHERE frame = 50").fetchone()[0]
+    assert (event["event"], event["team"], event["player"]) == ("pass", "A", holder)
+
+
+def test_show_and_events(result, capsys):
+    assert cli.main(["show", str(result)]) == 0
+    out = capsys.readouterr().out
+    assert "1 pass" in out
+    assert "a note" in out
+    assert "at the ball in 200 of 200 frames (100%)" in out
+    assert cli.main(["events", str(result), "--type", "shot"]) == 0
+    assert capsys.readouterr().out.startswith("00:06.0  shot")
+    assert cli.main(["events", str(result), "--team", "B"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_export(result):
+    assert cli.main(["export", str(result)]) == 0
+    with open(result / "csv" / "events.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert [r["event"] for r in rows] == ["pass", "shot"]
+    assert len(list((result / "csv").iterdir())) == 5
+
+
+def test_plain_errors(tmp_path, capsys):
+    assert cli.main(["show", str(tmp_path)]) == 1
+    assert "run `soccer-vision analyze` first" in capsys.readouterr().err
+    assert cli.main(["analyze", str(tmp_path / "no.mp4"), "-o", str(tmp_path / "out")]) == 1
+    assert "No such file" in capsys.readouterr().err
+
+
+def test_never_writes_over_its_own_input(tmp_path, capsys):
+    (tmp_path / "annotated.mp4").write_bytes(b"x")
+    assert cli.main(["analyze", str(tmp_path / "annotated.mp4"), "-o", str(tmp_path)]) == 1
+    assert "would be overwritten" in capsys.readouterr().err
+    assert (tmp_path / "annotated.mp4").read_bytes() == b"x"
+
+
+def test_reading_a_result_does_not_load_torch():
+    code = "import sys, soccer_vision.cli as c; c.parser(); import soccer_vision.store; sys.exit('torch' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
+
+
+def test_annotated_video_has_every_frame(video, squad, fits, tmp_path):
+    clip = open_clip(video)
+    keep = squad.frame < clip.stop
+    seen = squad.__class__(*(getattr(squad, f)[keep] for f in squad.__dataclass_fields__))
+    seen.box = seen.box / 6
+    match = assemble(clip, seen, [50], {n: np.array([[160.0, 100, 0.8]]) for n in range(75)}, {}, [])
+    draw(match, tmp_path / "annotated.mp4")
+    drawn = open_clip(tmp_path / "annotated.mp4")
+    assert (drawn.width, drawn.height, drawn.stop) == (320, 180, 75)
+    before, after = (next(iter(c.frames()))[1].astype(int) for c in (clip, drawn))
+    assert np.abs(before - after).max() > 100
+
+
+@pytest.mark.parametrize("seconds, shown", [(0, "00:00.0"), (59.94, "00:59.9"), (59.96, "01:00.0"), (3599.97, "60:00.0")])
+def test_clock(seconds, shown):
+    assert cli.clock(seconds) == shown

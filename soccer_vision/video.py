@@ -1,0 +1,165 @@
+"""Reading video files, and fetching a link with yt-dlp."""
+
+import math
+import queue
+import threading
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+END_SLACK_S = 1.0
+CLOCK_SLACK_S = 0.5
+REPAIR = "Repair it first: ffmpeg -i VIDEO -vf fps=25 repaired.mp4"
+
+
+@dataclass(frozen=True)
+class Clip:
+    """The part of a video to work on. Frame numbers are always those of the whole file."""
+
+    path: str
+    width: int
+    height: int
+    fps: float
+    start: int
+    stop: int
+    step: int  # 50 and 60 fps video is read at every second frame
+
+    @property
+    def rate(self) -> float:
+        """Frames per second after skipping."""
+        return self.fps / self.step
+
+    @property
+    def numbers(self) -> range:
+        return range(self.start, self.stop, self.step)
+
+    def frames(self, every: int = 1) -> Iterator[tuple[int, np.ndarray]]:
+        """Yield (frame number, BGR image) for every `every`-th frame that is used."""
+        cap = cv2.VideoCapture(self.path)
+        try:
+            if self.start:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, self.start)
+                if round(cap.get(cv2.CAP_PROP_POS_FRAMES)) != self.start:
+                    raise ValueError(f"Cannot jump to {self.start / self.fps:.1f} s in {self.path}. {REPAIR}")
+            clock = None
+            for n in range(self.start, self.stop):
+                if not cap.grab():
+                    # the length in the file is often a few frames too long, but not this much
+                    if (self.stop - n) / self.fps > END_SLACK_S:
+                        raise ValueError(f"{self.path} cannot be read past {n / self.fps:.1f} s. {REPAIR}")
+                    return
+                if (n - self.start) % (self.step * every) == 0:
+                    ahead_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000 - n / self.fps
+                    clock = ahead_s if clock is None else clock
+                    if abs(ahead_s - clock) > CLOCK_SLACK_S:
+                        raise ValueError(f"The frame rate of {self.path} changes along the way. {REPAIR}")
+                    ok, frame = cap.retrieve()
+                    if not ok:
+                        raise ValueError(f"Frame {n} of {self.path} cannot be read. {REPAIR}")
+                    yield n, frame
+        finally:
+            cap.release()
+
+
+def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = None) -> Clip:
+    if not (math.isfinite(start_s) and start_s >= 0):
+        raise ValueError("The start must be 0 or more seconds")
+    if duration_s is not None and not (math.isfinite(duration_s) and duration_s > 0):
+        raise ValueError("The duration must be more than 0 seconds")
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened():
+            raise ValueError(f"Cannot open {path} as a video")
+        ok, first = cap.read()
+        if not ok:
+            raise ValueError(f"{path} has no readable frames")
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    finally:
+        cap.release()
+    if not 1 <= fps <= 240:
+        raise ValueError(f"{path} reports {fps} frames per second, which cannot be right")
+    if total <= 0:
+        raise ValueError(f"{path} does not say how long it is; re-encode it with ffmpeg first")
+    start = round(start_s * fps)
+    stop = total if duration_s is None else min(total, start + round(duration_s * fps))
+    if start >= stop:
+        raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
+    height, width = first.shape[:2]
+    return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / 25)))
+
+
+def ahead(items: Iterator, size: int = 8) -> Iterator:
+    """The same items, but fetched in a second thread, so the next one is ready when it is asked for."""
+    ready, stop, end = queue.Queue(size), threading.Event(), object()
+
+    def put(item) -> bool:
+        while not stop.is_set():
+            try:
+                ready.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                pass
+        return False
+
+    def work():
+        try:
+            for item in items:
+                if not put((item, None)):
+                    return
+            put((end, None))
+        except BaseException as e:  # raised again below, in the thread that waits for the item
+            put((end, e))
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    try:
+        while True:
+            item, error = ready.get()
+            if error:
+                raise error
+            if item is end:
+                return
+            yield item
+    finally:
+        stop.set()
+        thread.join()
+
+
+def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:
+    """Pass frames on, and say now and then how far along they are. Items start with the frame number."""
+    began = last = time.monotonic()
+    for item in frames:
+        yield item
+        now = time.monotonic()
+        if now - last >= every_s:
+            last = now
+            done = (item[0] + clip.step - clip.start) / (clip.stop - clip.start)
+            print(f"  {done:.0%}, about {(now - began) * (1 - done) / done / 60:.0f} min left", flush=True)
+
+
+def is_link(source: str) -> bool:
+    return source.startswith(("http://", "https://"))
+
+
+def download(url: str, folder: Path) -> Path:
+    """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
+    import yt_dlp
+
+    options = {
+        "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
+        # no sound is needed, and separate video streams go above 720p without merging
+        "format": "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]/best[height<=1080]/best",
+        "noplaylist": True,
+        "restrictfilenames": True,
+    }
+    with yt_dlp.YoutubeDL(options) as ydl:
+        try:
+            info = ydl.extract_info(url, download=True)
+        except yt_dlp.utils.DownloadError as e:
+            raise ValueError(f"Cannot download {url}: {e}") from None
+        return Path(ydl.prepare_filename(info))

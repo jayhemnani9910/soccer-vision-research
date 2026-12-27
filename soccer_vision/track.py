@@ -1,0 +1,114 @@
+"""Follow people from frame to frame, and find camera cuts."""
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from .detect import FrameBoxes
+
+CUT_CORRELATION = 0.5  # colour histograms of neighbouring frames less alike than this mean a cut
+SHIRT_MIN_PIXELS = 40
+
+
+@dataclass
+class People:
+    """One row per box. Rows of one person share a `track`; -1 means not part of any track."""
+
+    frame: np.ndarray
+    track: np.ndarray
+    box: np.ndarray  # x1 y1 x2 y2
+    score: np.ndarray
+    role: np.ndarray  # index into detect.ROLES
+    shirt: np.ndarray  # median Lab colour, nan when the crop is too small
+
+    def __len__(self) -> int:
+        return len(self.frame)
+
+    @property
+    def feet(self) -> np.ndarray:
+        """Middle of the bottom edge of each box."""
+        return np.column_stack([(self.box[:, 0] + self.box[:, 2]) / 2, self.box[:, 3]])
+
+
+def rows_by(labels: np.ndarray) -> dict[int, np.ndarray]:
+    """Row numbers for each label, in order."""
+    order = np.argsort(labels, kind="stable")
+    values, starts = np.unique(labels[order], return_index=True)
+    return dict(zip(values.tolist(), np.split(order, starts[1:])))
+
+
+class CutFinder:
+    def __init__(self):
+        self.last = None
+
+    def __call__(self, image: np.ndarray) -> bool:
+        small = cv2.cvtColor(cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV)
+        hist = cv2.calcHist([small], [0, 1, 2], None, [16, 8, 8], [0, 180, 0, 256, 0, 256])
+        last, self.last = self.last, hist
+        return last is not None and cv2.compareHist(last, hist, cv2.HISTCMP_CORREL) < CUT_CORRELATION
+
+
+def shirt_colour(image: np.ndarray, box: np.ndarray) -> np.ndarray:
+    """Median Lab colour of the upper body, leaving out grass."""
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    crop = image[max(0, int(y1 + 0.15 * h)) : int(y1 + 0.5 * h), max(0, int(x1 + 0.2 * w)) : int(x1 + 0.8 * w)]
+    if crop.shape[0] * crop.shape[1] < SHIRT_MIN_PIXELS:
+        return np.full(3, np.nan)
+    lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).reshape(-1, 3)
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    shirt = ~((hsv[:, 0] > 32) & (hsv[:, 0] < 88) & (hsv[:, 1] > 60))
+    # a green shirt looks like grass: then use the whole crop
+    return np.median(lab[shirt] if shirt.mean() > 0.25 else lab, axis=0)
+
+
+class Tracker:
+    """Tracks people one frame at a time and remembers every box."""
+
+    def __init__(self, rate: float):
+        self.rate = rate
+        self.blocks = []  # one tuple of arrays per frame
+        self.cuts = []
+        self.is_cut = CutFinder()
+        self.first_id = 0  # ids start again after a cut, so they are shifted
+        self.next_id = 0
+        self._restart()
+
+    def _restart(self):
+        from trackers import BoTSORTTracker
+
+        self.tracker = BoTSORTTracker(
+            frame_rate=self.rate,
+            lost_track_buffer=round(4 * self.rate),
+            track_activation_threshold=0.5,
+            high_conf_det_threshold=0.4,
+            minimum_iou_threshold_first_assoc=0.1,
+        )
+
+    def update(self, n: int, image: np.ndarray, found: FrameBoxes) -> None:
+        import supervision as sv
+
+        if self.is_cut(image):
+            # nobody can be followed through a cut
+            self.cuts.append(n)
+            self.first_id = self.next_id
+            self._restart()
+        people = sv.Detections(
+            xyxy=found.boxes.astype(np.float32), confidence=found.scores.astype(np.float32), class_id=found.roles
+        )
+        people = self.tracker.update(people, image)
+        keep = people.tracker_id >= 0
+        if not keep.any():
+            return
+        box = people.xyxy[keep]
+        track = self.first_id + people.tracker_id[keep]
+        self.next_id = max(self.next_id, track.max() + 1)
+        shirts = np.array([shirt_colour(image, b) for b in box], np.float32)
+        self.blocks.append((np.full(len(box), n), track, box, people.confidence[keep], people.class_id[keep], shirts))
+
+    def people(self) -> People:
+        if not self.blocks:
+            none = np.zeros(0, int)
+            return People(none, none, np.zeros((0, 4)), np.zeros(0), none, np.zeros((0, 3)))
+        return People(*(np.concatenate(column) for column in zip(*self.blocks)))

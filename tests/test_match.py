@@ -285,3 +285,13 @@ def test_a_pass_belongs_to_the_team_that_had_the_ball(clip, squad, fits):
     assert _kicker(match, 100, True) == (-1, 1)  # two of one team equally near
     match.holder = {}
     assert _kicker(match, 100, True) == (-1, -1)
+
+
+def test_a_shot_is_by_the_team_that_attacks_that_goal(clip, fits, squad):
+    """Seen in a real match: the defender beside the ball got the goal."""
+    white = number_at(assemble(clip, squad, [], {}, fits, []), -25, -12)
+    for place, player in ((-40, -15), -1), ((-25, -12), white):  # beside a red defender, beside a white attacker
+        event = assemble(clip, squad, [], ball_at(*place), fits, [Hit(4.0, "shot", 0.9)]).events[0]
+        assert (event.team, event.player) == (1, player)
+    # without the pitch there is only who was nearest
+    assert assemble(clip, squad, [], ball_at(-40, -15), {}, [Hit(4.0, "shot", 0.9)]).events[0].team == 0

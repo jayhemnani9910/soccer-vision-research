@@ -26,6 +26,7 @@ CLOSEST_ALIKE = 0.8  # or this share, for this many seconds, when the shirt look
 ALIKE_S = 2.0
 SAME_SHIRT = 8.0  # Lab distance between two looks at one shirt; 3 was measured
 SIDE_WINDOW_S = 120  # teams change ends at half-time, so only look this far around
+ONE_HALF = 15.0  # metres; with the people in view this far to one side, a shot is at the goal there
 WIDE_PEOPLE = 6  # with fewer people in view it is a close-up, where events cannot be told
 SAME_MOMENT_S = 0.2  # two labels this close together are two names for one event
 
@@ -92,12 +93,13 @@ def assemble(
     people, place, role, team = _join(people, place, role, team, clip, cuts)
     if colours is not None:
         colours = shown_colours(people, team, colours)
-    team = _keeper_teams(people, place, role, team, clip.fps)
+    sides = _sides(people, place, role, team)
+    team = _keeper_teams(people, place, role, team, clip.fps, sides)
     # a ball in the air is seen against ground further away, often outside the pitch
     ball_place = _inside(locate(ball.frame, ball.xy, cameras), OUTSIDE)
     match = Match(clip, cuts, people, _inside(place, FAR_OUTSIDE), role, team, colours, sorted(cameras), ball, ball_place, {}, [])
     match.holder = _near_ball(match)
-    match.events = _events(match, hits)
+    match.events = _events(match, hits, sides)
     return match
 
 
@@ -192,11 +194,11 @@ def _join(people, place, role, team, clip, cuts):
     return kept, place[keep], np.array(roles), np.array(teams)
 
 
-def _keeper_teams(people, place, role, team, fps):
-    """A goalkeeper wears another colour, so ask which team defends that goal."""
+def _sides(people, place, role, team) -> tuple[np.ndarray, np.ndarray]:
+    """Frames, and how much each says that team 0 defends the left goal, 0 to 1."""
     known = ~np.isnan(place[:, 0])
     who = np.where(role[people.track] == PLAYER, team[people.track], -1)
-    frames, left = [], []  # left: how much this frame says that team 0 defends the left goal, 0 to 1
+    frames, left = [], []
     for n, rows in rows_by(people.frame).items():
         rows = rows[known[rows]]
         a, b = (np.sort(place[rows[who[rows] == t], 0]) for t in (0, 1))
@@ -207,16 +209,30 @@ def _keeper_teams(people, place, role, team, fps):
         end = slice(0, k) if np.concatenate([a, b]).mean() < 0 else slice(-k, None)
         frames.append(n)
         left.append(np.mean([a[end].mean() < b[end].mean(), a.mean() < b.mean()]))
-    frames, left = np.array(frames), np.array(left, float)
+    return np.array(frames, int), np.array(left, float)
+
+
+def _defender(sides: tuple[np.ndarray, np.ndarray], x: float, first: float, last: float) -> int:
+    """The team that defends the goal on the side of `x` between two frames, or -1."""
+    frames, left = sides
+    votes = left[(frames >= first) & (frames <= last)]
+    if not len(votes) or abs(votes.mean() - 0.5) <= 0.1:
+        return -1
+    return int((votes.mean() > 0.5) != (x < 0))
+
+
+def _keeper_teams(people, place, role, team, fps, sides):
+    """A goalkeeper wears another colour, so ask which team defends that goal."""
+    known = ~np.isnan(place[:, 0])
     team = team.copy()
     for t, rows in rows_by(people.track).items():
         x = place[rows, 0][known[rows]]
         if role[t] != GOALKEEPER or not len(x):
             continue
         first, last = people.frame[rows[0]] - SIDE_WINDOW_S * fps, people.frame[rows[-1]] + SIDE_WINDOW_S * fps
-        votes = left[(frames >= first) & (frames <= last)] if len(frames) else left
-        if len(votes) and abs(votes.mean() - 0.5) > 0.1:
-            team[t] = int((votes.mean() > 0.5) != (np.median(x) < 0))
+        defends = _defender(sides, np.median(x), first, last)
+        if defends >= 0:
+            team[t] = defends
     return team
 
 
@@ -243,7 +259,7 @@ def _near_ball(match: Match) -> dict[int, tuple[int, int]]:
     return near
 
 
-def _events(match: Match, hits: "list[Hit]") -> list[Event]:
+def _events(match: Match, hits: "list[Hit]", sides: tuple[np.ndarray, np.ndarray]) -> list[Event]:
     clip, events = match.clip, []
     crowd = np.bincount(match.people.frame, minlength=clip.stop) if len(match.people) else np.zeros(clip.stop, int)
     ball_at = dict(zip(match.ball.frame.tolist(), match.ball_place))
@@ -262,6 +278,8 @@ def _events(match: Match, hits: "list[Hit]") -> list[Event]:
         taken.append(hit.time)
         last = n - round(KICK_S * clip.rate) * clip.step if hit.label in PASSES else n
         player, team = _kicker(match, last, hit.label in PASSES)
+        if hit.label == "shot":
+            player, team = _shooter(match, n, rows_at.get(n, []), sides, player, team)
         x, y = _where(match, rows_at.get(n, []), player, ball_at.get(n))
         events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y)))
     return sorted(events, key=lambda e: e.time)
@@ -277,6 +295,18 @@ def _kicker(match: Match, last: int, is_pass: bool) -> tuple[int, int]:
         return back[0] if back else (-1, -1)
     team = max(teams, key=teams.count)  # the later one when equal
     return next(((p, t) for p, t in back if t == team and p >= 0), (-1, team))
+
+
+def _shooter(match: Match, n: int, rows, sides, player: int, team: int) -> tuple[int, int]:
+    """A shot is by the team that attacks the goal in view, whoever was nearest to the ball."""
+    x = match.place[rows, 0]
+    if np.isnan(x).all() or abs(np.nanmean(x)) < ONE_HALF:
+        return player, team
+    away = SIDE_WINDOW_S * match.clip.fps
+    defends = _defender(sides, np.nanmean(x), n - away, n + away)
+    if defends < 0 or team == 1 - defends:
+        return player, team
+    return -1, 1 - defends
 
 
 def _where(match: Match, rows, player: int, ball: np.ndarray | None) -> np.ndarray:

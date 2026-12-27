@@ -103,6 +103,14 @@ def test_event_is_not_given_to_the_receiver(clip, fits, squad):
     assert match.events[0].player == number_at(match, -40, -15)
 
 
+def test_pass_timed_a_moment_late_is_not_given_to_the_receiver(clip, fits, squad):
+    ball = {**ball_at(-40, -15, range(45)), **ball_at(-37, -10, range(50, FRAMES))}
+    for n in range(45, 50):  # to a team-mate, who has it from frame 48
+        ball |= ball_at(-40 + 0.5 * (n - 44), -15 + 5 / 6 * (n - 44), [n])
+    match = assemble(clip, squad, [], ball, fits, [Hit(1.92, "pass", 0.9)])
+    assert match.events[0].player == number_at(match, -40, -15)
+
+
 def test_ball_between_two_team_mates_still_counts_for_the_team(clip, fits, squad):
     mate = people(person(7, -39, -15, RED))
     rows = squad.__class__(*(np.concatenate([getattr(squad, f), getattr(mate, f)]) for f in squad.__dataclass_fields__))

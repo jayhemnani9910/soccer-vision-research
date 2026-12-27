@@ -31,6 +31,8 @@ SAME_MOMENT_S = 0.2  # two labels this close together are two names for one even
 MIN_SCORE = 0.3  # the default of the network's author
 # The network also knows out, block, tackle and goal, but scores badly on them in its author's own test
 SHOWN = {"pass", "drive", "high pass", "header", "cross", "throw-in", "shot", "free kick"}
+PASSES = ("pass", "high pass", "cross")
+KICK_S = 0.08  # a pass is timed this exactly, and just after it the ball can be nearer to someone else
 
 
 @dataclass
@@ -239,7 +241,8 @@ def _events(match: Match, hits: "list[Hit]") -> list[Event]:
             continue
         taken.append(hit.time)
         # the last person at the ball up to that moment, looking back at most half a second
-        window = range(n, n - round(clip.fps / 2), -clip.step)
+        last = n - round(KICK_S * clip.rate) * clip.step if hit.label in PASSES else n
+        window = range(last, last - round(clip.fps / 2), -clip.step)
         player, team = next((match.holder[m] for m in window if m in match.holder), (-1, -1))
         x, y = _where(match, rows_at.get(n, []), player, ball_at.get(n))
         events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y)))

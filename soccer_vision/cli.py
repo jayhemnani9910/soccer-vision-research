@@ -47,8 +47,10 @@ def _show(args) -> None:
         tracks = db.execute("SELECT count(*) FROM players WHERE team = ?", (team,)).fetchone()[0]
         share = f", at the ball in {at_ball[team]} of {known} frames ({at_ball[team] / known:.0%})" if known else ""
         print(f"Team {team}    shirt {colour}, {tracks} tracks{share}")
-    counts = db.execute("SELECT event, count(*) FROM events GROUP BY event ORDER BY 2 DESC").fetchall()
-    print("Events    " + (", ".join(f"{n} {event}" for event, n in counts) or "none"))
+    counts = db.execute("SELECT event, count(*), sum(team = 'A'), sum(team = 'B') FROM events GROUP BY event ORDER BY 2 DESC, event").fetchall()
+    for i, (event, n, a, b) in enumerate(counts or [("none", 0, 0, 0)]):
+        of = f"{n:>4} {event:<12}A {a or 0:>4}   B {b or 0:>4}" if n else event  # the rest is by a team that could not be told
+        print(f"{'' if i else 'Events':<10}{of}")
     for note in info["notes"]:
         print(f"Note      {note}")
 
@@ -167,6 +169,10 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, RuntimeError, OSError) as e:
         print(f"soccer-vision: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        again = ". The same command goes on where it was, as far as that was saved" if args.run is _analyze else ""
+        print(f"soccer-vision: stopped{again}", file=sys.stderr)
+        return 130
     except sqlite3.Error as e:
         print(f"soccer-vision: the results could not be read or written ({e})", file=sys.stderr)
         return 1

@@ -1,6 +1,7 @@
 """The video again, with everything that was found drawn on it."""
 
 import bisect
+import contextlib
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -114,8 +115,16 @@ def draw(match: Match, path: Path) -> None:
         # reading, drawing and writing overlap
         for image in ahead(_drawn(match)):
             writer.write(image)
-    finally:
+    except KeyboardInterrupt:
+        # it reaches ffmpeg too, whose complaint would hide it
+        with contextlib.suppress(OSError, RuntimeError):
+            writer.close()
+        part.unlink(missing_ok=True)
+        raise
+    except BaseException:
         writer.close()
+        raise
+    writer.close()
     part.replace(path)
 
 
@@ -179,7 +188,8 @@ def _drawn(match: Match) -> Iterator[np.ndarray]:
         recent = match.events[bisect.bisect_right(times, now - EVENT_S) : bisect.bisect_right(times, now)]
         for k, e in enumerate(recent):
             who = f" {team_name(e.team) or ''}{e.player if e.player >= 0 else ''}".rstrip()
-            _text(image, f"{e.label}{who}", (round(40 * size), round((70 + 50 * k) * size)), 1.3 * size, WHITE)
+            # beside the small pitch: the top corners have the scoreboard and logos of the broadcaster
+            _text(image, f"{e.label}{who}", (round(clip.width * 0.615), clip.height - round((40 + 50 * k) * size)), 1.3 * size, WHITE)
         if on_map:
             scale = clip.width * 0.2 / small.shape[1]
             small = cv2.resize(small, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)

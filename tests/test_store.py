@@ -1,5 +1,6 @@
 import csv
 import shutil
+import signal
 import subprocess
 import sys
 
@@ -44,6 +45,8 @@ def test_show_and_events(result, capsys):
     assert "1 pass" in out
     assert "a note" in out
     assert "at the ball in 200 of 200 frames (100%)" in out
+    assert ["Events", "1", "pass", "A", "1", "B", "0"] in [line.split() for line in out.splitlines()]
+    assert ["1", "shot", "A", "0", "B", "1"] in [line.split() for line in out.splitlines()]
     assert cli.main(["events", str(result), "--type", "shot"]) == 0
     assert capsys.readouterr().out.startswith("00:06.0  shot")
     # the shot is in front of the goal of A, so it is one of B
@@ -145,3 +148,29 @@ def test_sound_that_cannot_be_written_is_left_out(video, tmp_path):
     assert open_clip(tmp_path / "a.mp4").stop == 75
     event = {"time": 1.0, "team": "A", "player": 1, "event": "pass"}
     assert len(list(cut_clips(film, (320, 180), [event], tmp_path / "clips", 1, 1))) == 1
+
+
+def test_ctrl_c_gives_a_message(result, video, monkeypatch, capsys):
+    def stopped(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("soccer_vision.store.open_result", stopped)
+    assert cli.main(["events", str(result)]) == 130
+    assert capsys.readouterr().err == "soccer-vision: stopped\n"
+    monkeypatch.setattr("soccer_vision.analyze.analyze", stopped)
+    assert cli.main(["analyze", str(video), "-o", str(result)]) == 130
+    assert "same command goes on" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_ctrl_c_while_drawing_also_reaches_ffmpeg(video, tmp_path, monkeypatch):
+    def write(self, image):
+        self.process.send_signal(signal.SIGINT)
+        self.process.wait()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("soccer_vision.draw.Writer.write", write)
+    nobody = People(*(np.zeros((0, *shape)) for shape in [(), (), (4,), (), (), (3,)]))
+    with pytest.raises(KeyboardInterrupt):
+        draw(assemble(open_clip(video), nobody, [], {}, {}, []), tmp_path / "a.mp4")
+    assert not list(tmp_path.glob("*a.mp4"))

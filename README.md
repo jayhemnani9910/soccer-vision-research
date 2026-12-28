@@ -24,7 +24,7 @@ soccer-vision analyze match.mp4 -o out                          # a file
 soccer-vision analyze "https://www.youtube.com/watch?v=..." -o out   # a link
 soccer-vision analyze match.mp4 -o out --start 600 --duration 60     # one minute of it
 soccer-vision analyze match.mp4 -o out --quick                  # faster, finds the ball less often
-soccer-vision show out                                          # the summary again
+soccer-vision show out                                          # the summary again: ball and events per team
 soccer-vision events out --type shot --team A                   # list events
 soccer-vision clips out --type shot                             # cut every shot out as a short video
 soccer-vision clips out --type shot --drawn                     # the same with rings and map

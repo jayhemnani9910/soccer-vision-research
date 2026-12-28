@@ -461,3 +461,19 @@ def test_a_spare_ball_beside_the_pitch_is_not_the_ball(clip, fits, squad):
     # and one that rolls along outside is still the ball
     out = {n: np.array([[16 * (-30 + n / 5) + 960, 16 * -37 + 540, 0.9], [960, 540, 0.02]]) for n in range(FRAMES)}
     assert len(assemble(clip, squad, [], out, fits, []).ball.frame) == FRAMES
+
+
+@pytest.mark.parametrize("spot", [(53.7, -36), (54, 2), (-22, 35.4)], ids=["corner flag", "in the goal", "at someone's feet"])
+def test_a_still_ball_in_play_is_kept_when_the_camera_is_placed_a_little_wrong(clip, fits, squad, spot):
+    """All three were dropped as spare balls in real matches."""
+    near = people(person(60, -21.5, 35, RED))
+    everyone = People(*(np.concatenate([getattr(squad, f), getattr(near, f)]) for f in squad.__dataclass_fields__))
+    x, y = 16 * spot[0] + 960, 16 * spot[1] + 540
+    balls = {n: np.array([[x, y, 0.9], [960, 540, 0.05]]) for n in range(FRAMES)}
+    match = assemble(clip, everyone, [], balls, fits, [])
+    assert len(match.ball.frame) == FRAMES and np.allclose(match.ball.xy, [x, y])
+
+
+def test_a_spare_ball_stays_when_nothing_else_can_be_the_ball(clip, fits, squad):
+    balls = {n: np.array([[16 * -30 + 960, 16 * -37 + 540, 0.9], [960, 540, 0.001]]) for n in range(FRAMES)}
+    assert len(assemble(clip, squad, [], balls, fits, []).ball.frame) == FRAMES

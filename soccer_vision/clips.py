@@ -1,5 +1,7 @@
 """Cut the moments of a match out of the video, one file per event."""
 
+import json
+import math
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -10,8 +12,8 @@ from .draw import encoder, sound_works
 from .video import first_picture_s
 
 # in some files, as from a TV recorder, ffmpeg can only start at the next full picture after a time: start this much earlier
-RUN_UP_S = 12, 120  # the second when the clip came out short
-SHORT_S = 0.5
+RUN_UP_S = 12, 120, math.inf  # the next one when the picture came too late
+LATE_S = 0.1
 
 
 def cut_clips(
@@ -28,7 +30,6 @@ def cut_clips(
     late = first_picture_s(video) - skipped
     sound = ["-map", "0:a:0", "-c:a", "aac"] if sound_works(["-i", str(video)]) else []
     folder.mkdir(parents=True, exist_ok=True)
-    end = _length(video) + skipped
     for e in events:
         minutes, seconds = divmod(e["time"], 60)
         who = f"{e['team'] or ''}{e['player'] or ''}"
@@ -46,12 +47,13 @@ def cut_clips(
             if subprocess.run(command, stdin=subprocess.DEVNULL).returncode or not cv2.VideoCapture(str(part)).grab():
                 part.unlink(missing_ok=True)
                 raise RuntimeError(f"ffmpeg could not write {path}")
-            if _length(part) >= min(e["time"] + after, end) - start - SHORT_S:
+            if not jump or _picture_starts(part) <= LATE_S:
                 break
         yield part.replace(path)
 
 
-def _length(video: Path) -> float:
-    """Seconds of picture, as far as the file knows."""
-    cap = cv2.VideoCapture(str(video))
-    return max(0.0, cap.get(cv2.CAP_PROP_FRAME_COUNT)) / (cap.get(cv2.CAP_PROP_FPS) or 25)
+def _picture_starts(clip: Path) -> float:
+    """Seconds from the beginning of a clip to its first picture."""
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time", "-of", "json"]
+    found = json.loads(subprocess.run([*command, str(clip.resolve())], capture_output=True, check=True).stdout)
+    return float(found["streams"][0].get("start_time", 0))

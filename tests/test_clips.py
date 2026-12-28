@@ -130,17 +130,18 @@ def test_clips_with_the_rings(filmed, tmp_path, capsys):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
-def test_a_clip_that_would_begin_after_its_event(filmed, tmp_path):
-    """With 20 seconds between full pictures the clip began at the next one, and nothing was said."""
+@pytest.mark.parametrize("apart, time, before", [(500, 39.52, 1), (500, 39.92, 0.12), (3500, 139.52, 1)])
+def test_a_clip_that_would_begin_after_its_event(filmed, tmp_path, apart, time, before):
+    """With so many frames between full pictures the clip began at the next one, and nothing was said."""
     recording = tmp_path / "recording.ts"
-    source = ["-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=60,geq=lum='16+3*T':cb=128:cr=128"]
-    ffmpeg(*source, "-c:v", "libx264", "-g", 500, "-keyint_min", 500, "-sc_threshold", 0, recording)
+    source = ["-f", "lavfi", "-i", f"color=black:s=64x36:r=25:d={apart / 25 * 2.2},geq=lum='16+T':cb=128:cr=128"]
+    ffmpeg(*source, "-c:v", "libx264", "-g", apart, "-keyint_min", apart, "-sc_threshold", 0, recording)
     with sqlite3.connect(filmed / "match.db") as db:
         db.execute("UPDATE info SET value = ? WHERE key = 'video'", [json.dumps(str(recording))])
-        db.execute("UPDATE events SET time = 39.52 WHERE event = 'shot'")
-    assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "1", "--after", "1"]) == 0
+        db.execute("UPDATE events SET time = ? WHERE event = 'shot'", [time])
+    assert cli.main(["clips", str(filmed), "--type", "shot", "--before", str(before), "--after", "1"]) == 0
     clip = next((filmed / "clips").iterdir())
-    assert cv2.VideoCapture(str(clip)).get(cv2.CAP_PROP_FRAME_COUNT) == 50
+    assert cv2.VideoCapture(str(clip)).get(cv2.CAP_PROP_FRAME_COUNT) == round((before + 1) * 25)
     whole = cv2.VideoCapture(str(recording))
-    pictures = [whole.read()[1].mean() for _ in range(1100)]
-    assert abs(light(clip, 0) - pictures[963]) < 1.5
+    pictures = [whole.read()[1].mean() for _ in range(round((time + 1) * 25))]
+    assert abs(light(clip, 0) - pictures[round((time - before) * 25)]) < 1.5

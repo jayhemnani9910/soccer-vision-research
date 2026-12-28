@@ -34,7 +34,9 @@ The folder then holds:
 
 - `annotated.mp4`: the video with players, ball, events and a small pitch map drawn on it.
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
-- `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
+- `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete. Delete it first in a folder that someone sent you: these files can run code when `analyze` opens them.
+
+YouTube changes often. If a link stops working, update yt-dlp (`pip install -U yt-dlp`), and install [Deno](https://deno.com), which yt-dlp wants for YouTube.
 
 `clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept, but a video fetched from a link has none.
 
@@ -79,6 +81,8 @@ These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game
 Measure it yourself with `evaluation/score.py`.
 
 Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots; whether each one really was a shot has not been checked. A replay can show up as a second shot.
+
+Highlights work too. In four videos of 3 to 4 minutes, two from La Liga and two from the Bundesliga, all 35 shots listed have the right team. Two of the four were used to correct mistakes, the other two were right at once.
 
 Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were at a moment tagged by hand, while 312 were played. `--quick` did as well there. In low sun, white shirts seen from their shaded side are sometimes put in the darker team; `show` warns when a team often has more than 11 people.
 

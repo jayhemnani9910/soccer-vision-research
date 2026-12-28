@@ -136,3 +136,40 @@ def test_only_a_single_finished_video_is_downloaded(tmp_path, monkeypatch, info,
     monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
     with pytest.raises(ValueError, match=message):
         download("https://example.org/x", tmp_path)
+
+
+def test_a_download_that_breaks_off_is_tried_again(tmp_path, monkeypatch):
+    import yt_dlp
+
+    tries = []
+
+    class Fake(yt_dlp.YoutubeDL):
+        def extract_info(self, url, download=True, **more):
+            tries.append(download)
+            if download and len(tries) < 4:
+                self._progress_hooks[0]({"status": "downloading"})
+                raise yt_dlp.utils.DownloadError("HTTP Error 403: Forbidden")
+            return {"id": "x", "title": "goal", "ext": "mp4"}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
+    monkeypatch.setattr("soccer_vision.video.WAIT_S", 0)
+    assert download("https://example.org/x", tmp_path).name == "goal.x.mp4"
+    assert tries == [False, True, True, True]
+
+
+def test_a_download_that_never_begins_is_not_tried_again(tmp_path, monkeypatch):
+    import yt_dlp
+
+    tries = []
+
+    class Fake(yt_dlp.YoutubeDL):
+        def extract_info(self, url, download=True, **more):
+            tries.append(download)
+            if download:
+                raise yt_dlp.utils.DownloadError("HTTP Error 403: Forbidden")
+            return {"id": "x", "title": "goal", "ext": "mp4"}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
+    with pytest.raises(ValueError, match="403"):
+        download("https://example.org/x", tmp_path)
+    assert tries == [False, True]

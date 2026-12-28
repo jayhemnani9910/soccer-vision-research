@@ -13,6 +13,8 @@ import numpy as np
 
 END_SLACK_S = 1.0
 CLOCK_SLACK_S = 0.5
+TRIES = 4  # for a download
+WAIT_S = 5
 REPAIR = "Repair it first: ffmpeg -i VIDEO -vf fps=25 repaired.mp4"
 
 
@@ -167,10 +169,13 @@ def download(url: str, folder: Path) -> Path:
     """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
     import yt_dlp
 
+    began = []
     options = {
+        "progress_hooks": [lambda _: began.append(True)],
         "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
         # no sound is needed, and separate video streams go above 720p without merging
         "format": "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]/best[height<=1080]/best",
+        "http_chunk_size": 10 << 20,  # YouTube refuses the rest of some videos when asked for all at once
         "noplaylist": True,
         "restrictfilenames": True,
     }
@@ -184,7 +189,16 @@ def download(url: str, folder: Path) -> Path:
                 raise ValueError(f"{url} is not one video: give the link of a single video")
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                 raise ValueError(f"{url} is a live stream: wait until it has ended")
-            info = ydl.extract_info(url, download=True)
+            for left in reversed(range(TRIES)):
+                try:
+                    info = ydl.extract_info(url, download=True)
+                    break
+                except yt_dlp.utils.DownloadError:
+                    # asked again, it goes on with what is already there; one that never began will not
+                    if not left or not began:
+                        raise
+                    print(f"The download broke off, trying again in {WAIT_S} seconds", flush=True)
+                    time.sleep(WAIT_S)
         except yt_dlp.utils.DownloadError as e:
             raise ValueError(f"Cannot download {url}: {e}") from None
         return Path(ydl.prepare_filename(info))

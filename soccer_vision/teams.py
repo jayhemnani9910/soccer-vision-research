@@ -19,8 +19,6 @@ ASIDE = 0.25  # a crop with both teams in it falls between the two colours, not 
 BEYOND = 1 / 3  # a shirt can look more strongly coloured than its team's average, so that counts less
 COLOURED = 15  # with less colour than this a shirt is white, grey or black and has no hue
 NUMBER_SEEN = 1.0  # the chances of a number, added up over all looks at one shirt
-NUMBER_KNOWN = 0.6  # enough for a number that this team surely has. With all real numbers given, it added 34 to 192 in the clips, 30 of them right
-KNOWN_TIMES = 10  # so many pieces of one team must surely have a number: only a long video gets there
 NUMBER_AGREED = 0.7  # its share of all numbers read there; then 95% were right in 16 labelled clips
 SAME_HUE = np.cos(np.radians(20))
 
@@ -150,18 +148,12 @@ def shown_colours(people: People, team: np.ndarray, colours: np.ndarray) -> np.n
     return shown
 
 
-def sure_number(read: np.ndarray, known: np.ndarray | None = None) -> int:
-    """The number that some looks at one shirt agree on, 0 when they do not. Of `known` numbers of the team less is asked."""
+def sure_number(read: np.ndarray) -> int:
+    """The number that some looks at one shirt agree on, 0 when they do not."""
     total = np.bincount(read[:, 0].astype(int), read[:, 1], minlength=100)
-    if known is not None:
-        # others are mostly misread, but one that was seen better can be a number that is not known yet
-        other = ~np.isin(np.arange(100), known)
-        if total.argmax() in np.flatnonzero(other):
-            return 0
-        total[other] = 0
     best = int(total.argmax())
     others = sum(total[n] for n in np.flatnonzero(total) if n != best and not (n < best and may_be_one(n, best)))
-    return best if total[best] >= (NUMBER_SEEN if known is None else NUMBER_KNOWN) and total[best] >= NUMBER_AGREED * (total[best] + others) else 0
+    return best if total[best] >= NUMBER_SEEN and total[best] >= NUMBER_AGREED * (total[best] + others) else 0
 
 
 def may_be_one(a: int, b: int) -> bool:

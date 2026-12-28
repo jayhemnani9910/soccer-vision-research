@@ -196,6 +196,14 @@ def test_no_export_while_a_new_result_is_made(video, tmp_path, no_models, capsys
     assert main(["export", str(tmp_path)]) == 0
 
 
+def test_an_export_without_a_result_says_so(tmp_path, capsys):
+    with alone(tmp_path):
+        assert main(["export", str(tmp_path)]) == 1
+    assert main(["export", str(tmp_path / "typo")]) == 1
+    assert capsys.readouterr().err.count("No analysis at") == 2
+    assert not list(tmp_path.iterdir())
+
+
 def test_an_export_is_of_the_result_that_is_there_when_it_starts(video, tmp_path, no_models, monkeypatch):
     """A new result can come while it waits for the folder."""
     analyze.analyze(str(video), tmp_path, device="cpu")

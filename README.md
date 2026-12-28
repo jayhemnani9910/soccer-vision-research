@@ -53,7 +53,7 @@ Measured on a laptop with an RTX 3070 (8 GB):
 | 4 minutes of video | 6 min 10 s | 3 min 39 s |
 | A whole match, 100 minutes | 2 h 39 min | 1 h 14 min, with the download |
 
-The match is Portugal v Spain 2018, from FIFA's YouTube channel. It used at most 3.6 GB of memory and 6 GB of disk, nearly all of it for the annotated video. The slowest step, finding people and ball, is saved every five minutes of video, the others when they are done: a run stopped by force on the way went on where it was.
+The match is Portugal v Spain 2018, from FIFA's YouTube channel. It used at most 3.9 GB of memory and 6 GB of disk, nearly all of it for the annotated video. The slowest step, finding people and ball, is saved every five minutes of video, the others when they are done: a run stopped by force on the way went on where it was.
 
 ## What to expect
 
@@ -91,7 +91,7 @@ Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack
 What it does not do:
 
 - No names. A player is one track, like `A73`, and gets a new one after leaving the picture or a camera cut.
-- The number on the shirt (`A73 #10`, `shirt_number` in the table `players`) is only there when it could be read: for 190 of 439 players in 16 clips the tool was tuned on, and 180 of those 190 were right. In two highlights videos that were not used for this, 120 were checked by eye and 115 were right. It takes a few looks at someone's back. A 1 is never given: it was read often and was always half a number or a stripe. Where two players of a team were mixed up, the number can belong to the other one.
+- The number on the shirt (`A73 #10`, `shirt_number` in the table `players`) is only there when it could be read: for 190 of 439 players in 16 clips the tool was tuned on, and 180 of those 190 were right. In two highlights videos that were not used for this, 120 were checked by eye and 115 were right. In a whole match, 1,580 pieces of players' paths got a number, and 37 of those were numbers nobody on the pitch wore. The shape of the digits matters: Portugal's 11 was hardly ever read there, and sometimes taken for a 7. Only 410 of the 1,072 events there, and 5 of the 29 shots, have a number, so `--number` finds some of a player's events, not all; it says how many have none. It takes a few looks at someone's back. A 1 is never given: it was read often and was always half a number or a stripe. Where two players of a team were mixed up, the number can belong to the other one.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
 - Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, one of about 60 listed shots was a replay.
 - Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.

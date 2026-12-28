@@ -71,12 +71,15 @@ def _find_events(db, args) -> list:
     if args.team:
         query += " AND events.team = ?"
         values.append(args.team)
-    if args.number is not None:
-        query += " AND shirt_number = ?"
-        values.append(args.number)
     found = db.execute(query + " ORDER BY time", values).fetchall()
+    everyone = len(found)
+    unread = sum(e["shirt_number"] is None for e in found)
+    if args.number is not None:
+        found = [e for e in found if e["shirt_number"] == args.number]
     if not found:
         print("no such events", file=sys.stderr)
+    if args.number is not None and unread:
+        print(f"{unread} of the {everyone} events to choose from have no shirt number, so some can be missing", file=sys.stderr)
     return found
 
 

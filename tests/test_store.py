@@ -65,10 +65,15 @@ def test_the_events_of_one_shirt_number(squad, clip, fits, tmp_path, capsys):
     assert cli.main(["show", str(tmp_path)]) == 0
     assert "numbers read: 23\n" in capsys.readouterr().out
     assert cli.main(["events", str(tmp_path), "--number", "23"]) == 0
-    lines = capsys.readouterr().out.splitlines()
+    out, told = capsys.readouterr()
+    lines = out.splitlines()
     assert len(lines) == 1 and lines[0].startswith("00:02.0  pass") and " #23 " in lines[0]
+    missing = "1 of the 2 events to choose from have no shirt number, so some can be missing\n"
+    assert told == missing
     assert cli.main(["events", str(tmp_path), "--number", "5"]) == 0
-    assert capsys.readouterr() == ("", "no such events\n")
+    assert capsys.readouterr() == ("", "no such events\n" + missing)
+    assert cli.main(["events", str(tmp_path), "--number", "5", "--type", "pass"]) == 0
+    assert capsys.readouterr() == ("", "no such events\n")  # the only pass has a number
 
 
 def test_export(result):

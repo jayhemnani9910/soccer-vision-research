@@ -128,6 +128,7 @@ def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, l
     monkeypatch.setattr(analyze, "fetch", lambda name: None)
     monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
     monkeypatch.setattr(analyze, "Detector", lambda device, without, fast: used.update(without=without) or detector)
+    monkeypatch.setattr(analyze, "NumberReader", lambda device: lambda looks: np.zeros((len(looks), 100)))
     monkeypatch.setattr(analyze, "PitchFinder", lambda device, fast: None)
     monkeypatch.setattr(analyze, "find_pitch", lambda clip, finder: {})
     monkeypatch.setattr(analyze, "Spotter", lambda device, hop, fast: lambda clip: [])

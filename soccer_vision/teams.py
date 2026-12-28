@@ -18,6 +18,8 @@ MISTAKEN = 0.1  # the detector calls more than this share of a team's boxes refe
 ASIDE = 0.25  # a crop with both teams in it falls between the two colours, not to the side of them
 BEYOND = 1 / 3  # a shirt can look more strongly coloured than its team's average, so that counts less
 COLOURED = 15  # with less colour than this a shirt is white, grey or black and has no hue
+NUMBER_SEEN = 1.0  # the chances of a number, added up over all looks at one shirt
+NUMBER_AGREED = 0.7  # its share of all numbers read there; then 95% were right in 16 labelled clips
 SAME_HUE = np.cos(np.radians(20))
 
 
@@ -144,3 +146,23 @@ def shown_colours(people: People, team: np.ndarray, colours: np.ndarray) -> np.n
             large = rows[height[rows] >= np.percentile(height[rows], 80)]
             shown[t] = np.median(people.shirt[large], axis=0)
     return shown
+
+
+def count_numbers(people: People, read: np.ndarray, role: np.ndarray) -> np.ndarray:
+    """Per row the number read on the shirt and its chance, without those that say nothing: a 1 is nearly always half a number
+    or a stripe, except on a goalkeeper."""
+    counts = (read[:, 0] != 1) | (role[people.track] == GOALKEEPER)
+    return read * counts[:, None]
+
+
+def sure_number(read: np.ndarray) -> int:
+    """The number that some looks at one shirt agree on, 0 when they do not."""
+    total = np.bincount(read[:, 0].astype(int), read[:, 1], minlength=100)
+    best = int(total.argmax())
+    others = sum(total[n] for n in np.flatnonzero(total) if n != best and not (n < best and may_be_one(n, best)))
+    return best if total[best] >= NUMBER_SEEN and total[best] >= NUMBER_AGREED * (total[best] + others) else 0
+
+
+def may_be_one(a: int, b: int) -> bool:
+    """Whether two readings can be of one shirt: not known, the same, or one is a digit of the other, seen from the side."""
+    return not a or not b or a == b or (min(a, b) < 10 and str(min(a, b)) in str(max(a, b)))

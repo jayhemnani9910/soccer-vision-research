@@ -4,6 +4,7 @@ import bisect
 
 import numpy as np
 
+from .teams import may_be_one
 from .track import People, rows_by
 
 MAX_GAP_S = 4.0
@@ -12,8 +13,10 @@ SLACK = 1.5  # metres of position error
 ENDS = 5  # boxes averaged at each end of a piece
 
 
-def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cuts: list[int]) -> np.ndarray:
-    """New track id for every row. `place` is metres on the pitch, `group` a team-and-role label per track id."""
+def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cuts: list[int], shirt=None) -> np.ndarray:
+    """New track id for every row. `place` is metres on the pitch, `group` a team-and-role label per track id,
+    `shirt` the number on the shirt or 0."""
+    shirt = np.zeros_like(group) if shirt is None else shirt
     pieces = rows_by(people.track)
     known = []
     for t, rows in pieces.items():
@@ -29,6 +32,8 @@ def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cut
         lo, hi = bisect.bisect_right(starts, stop), bisect.bisect_right(starts, stop + MAX_GAP_S * fps)
         for start, b, seen, _, _ in known[lo:hi]:
             if group[a] != group[b] or bisect.bisect_right(cuts, stop) != bisect.bisect_right(cuts, start):
+                continue
+            if not may_be_one(shirt[a], shirt[b]):
                 continue
             gap = (start - stop) / fps
             distance = float(np.linalg.norm(seen - left))

@@ -224,12 +224,13 @@ def test_rejoin_needs_same_team_reach_and_no_cut():
     rows = people(person(0, 0, 0, RED, frames=range(50)), person(1, 4, 0, RED, frames=range(75, 125)))
     place = np.array([[0.0, 0] if t == 0 else [4.0, 0] for t in rows.track])
 
-    def tracks(place=place, group=(0, 0), cuts=()):
-        return len(set(rejoin(rows, place, np.array(group), 25, list(cuts)).tolist()))
+    def tracks(place=place, group=(0, 0), cuts=(), shirt=None):
+        return len(set(rejoin(rows, place, np.array(group), 25, list(cuts), shirt).tolist()))
 
     assert tracks() == 1
     assert tracks(group=(0, 1)) == 2
     assert tracks(cuts=[60]) == 2
+    assert [tracks(shirt=np.array(s)) for s in ([7, 0], [7, 7], [17, 7], [7, 8])] == [1, 1, 1, 2]
     assert tracks(place=place * 10) == 2  # 40 m in one second
 
 

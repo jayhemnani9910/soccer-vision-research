@@ -27,7 +27,7 @@ CLIPS = "clips"
 TABLES = """
 CREATE TABLE info (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE cuts (frame INTEGER, time REAL);
-CREATE TABLE players (player INTEGER PRIMARY KEY, role TEXT, team TEXT, first_seen REAL, last_seen REAL, frames INTEGER);
+CREATE TABLE players (player INTEGER PRIMARY KEY, role TEXT, team TEXT, shirt_number INTEGER, first_seen REAL, last_seen REAL, frames INTEGER);
 CREATE TABLE positions (frame INTEGER, time REAL, player INTEGER, x1 REAL, y1 REAL, x2 REAL, y2 REAL, score REAL,
                         pitch_x REAL, pitch_y REAL);
 CREATE TABLE ball (frame INTEGER PRIMARY KEY, time REAL, x REAL, y REAL, seen INTEGER, score REAL,
@@ -83,9 +83,9 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
         db.executemany("INSERT INTO cuts VALUES (?, ?)", [(n, n / fps) for n in match.cuts])
         for player, rows in rows_by(people.track).items():
             seen = people.frame[rows]
-            row = (player, ROLES[match.role[player]], team_name(match.team[player]))
+            row = (player, ROLES[match.role[player]], team_name(match.team[player]), int(match.shirt[player]) or None)
             row += (seen[0] / fps, seen[-1] / fps, len(seen))
-            db.execute("INSERT INTO players VALUES (?, ?, ?, ?, ?, ?)", row)
+            db.execute("INSERT INTO players VALUES (?, ?, ?, ?, ?, ?, ?)", row)
         db.executemany(
             "INSERT INTO positions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (

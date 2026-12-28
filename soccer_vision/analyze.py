@@ -11,6 +11,7 @@ from . import finder
 from .detect import BATCH, Detector, detect, find_ball_colour
 from .match import Match, assemble, crowded_share
 from .motion import Motion
+from .numbers import NumberReader, read_numbers
 from .pick import weigh
 from .pitch import PitchFinder, find_pitch
 from .spot import HOP, QUICK_HOP, Spotter
@@ -31,12 +32,14 @@ QUICK_RATE = 12.5  # frames a second in quick mode
 # the source files whose change makes a saved step out of date
 CODE = {
     "people and ball": ("video.py", "detect.py", "yolo.py", "motion.py", "finder.py", "pick.py", "track.py", "vendor/wasb"),
+    "shirt numbers": ("video.py", "numbers.py", "vendor/parseq"),
     "pitch": ("video.py", "ground.py", "pitch.py", "yolo.py", "vendor/pnlcalib"),
     "events": ("video.py", "spot.py", "yolo.py", "vendor/tdeed"),
 }
 
 
 CODE[PARTLY] = CODE["which one is the ball"] = CODE["people and ball"]
+CODE["shirt numbers"] += CODE["people and ball"]
 
 
 def _code_hash(step: str) -> str:
@@ -150,13 +153,19 @@ def analyze(
     balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width, clip.rate))
     fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_REST)))
     try:
+        read = steps.run("shirt numbers", lambda: read_numbers(clip, people, NumberReader(device)))
+    except DownloadError as e:
+        read = None
+        notes.append(f"No shirt numbers: {e}")
+        print(notes[-1])
+    try:
         hits = steps.run("events", lambda: Spotter(device, QUICK_HOP if quick else HOP, frames >= LONG_REST)(clip))
     except DownloadError as e:
         # its files come from places that can refuse a download; the rest is still worth having
         hits = []
         notes.append(f"No events: {e}")
         print(notes[-1])
-    match = assemble(clip, people, cuts, balls, fits, hits, moves)
+    match = assemble(clip, people, cuts, balls, fits, hits, moves, read)
     if match.colours is None:
         notes.append("No teams: too few players were seen, or their shirts look alike")
     crowded = crowded_share(match)

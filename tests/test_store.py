@@ -58,6 +58,19 @@ def test_show_and_events(result, capsys):
     assert capsys.readouterr() == ("", "no such events\n")
 
 
+def test_the_events_of_one_shirt_number(squad, clip, fits, tmp_path, capsys):
+    ball = {n: np.array([[416.0, 460, 0.8]]) for n in range(FRAMES)}  # at the feet of track 2
+    read = np.where((squad.track == 2)[:, None], [23, 0.9], 0)
+    save(assemble(clip, squad, [], ball, fits, [Hit(2.0, "pass", 0.9), Hit(6.0, "shot", 0.6)], read=read), "x", tmp_path, [])
+    assert cli.main(["show", str(tmp_path)]) == 0
+    assert "numbers read: 23\n" in capsys.readouterr().out
+    assert cli.main(["events", str(tmp_path), "--number", "23"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1 and lines[0].startswith("00:02.0  pass") and " #23 " in lines[0]
+    assert cli.main(["events", str(tmp_path), "--number", "5"]) == 0
+    assert capsys.readouterr() == ("", "no such events\n")
+
+
 def test_export(result):
     assert cli.main(["export", str(result)]) == 0
     with open(result / "csv" / "events.csv", newline="") as f:

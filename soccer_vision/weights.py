@@ -58,6 +58,13 @@ WEIGHTS = {
         "CC BY 4.0, Marc Gutiérrez-Pérez",
         "https://github.com/mguti97/PnLCalib",
     ),
+    "shirt-numbers": Weight(
+        "parseq-bb5792a6.pt",
+        "https://github.com/baudm/parseq/releases/download/v1.0.0/parseq-bb5792a6.pt",
+        "bb5792a68e367476abca029cbf8699abc805f3d3dc7e57aae45c8ec4f7b7cd00",
+        "Apache-2.0, Darwin Bautista",
+        "https://github.com/baudm/parseq",
+    ),
     "ball-actions": Weight(
         "tdeed-SoccerNetBall_challenge2.pt",
         DRIVE + "1uCWam8EhAXt3z6QQAfhRfzHITUcml438",

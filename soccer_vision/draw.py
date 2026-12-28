@@ -65,7 +65,8 @@ class Writer:
 
     def close(self) -> None:
         if self.process:
-            self.process.stdin.close()
+            with contextlib.suppress(BrokenPipeError):  # ffmpeg is gone already, and says why itself
+                self.process.stdin.close()
             if self.process.wait():
                 raise RuntimeError(f"ffmpeg could not write {self.path}")
         else:

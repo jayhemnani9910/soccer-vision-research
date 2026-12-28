@@ -143,6 +143,24 @@ def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, l
     assert [word for word in ("Quick", "wide") if any(word in note for note in notes)] == said
 
 
+def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, monkeypatch):
+    def missing(*_, **__):
+        raise weights.DownloadError("no network")
+
+    def detector(images, moves):
+        return [FrameBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), np.zeros((0, 3)), Seen(np.zeros((0, 5)), np.zeros((0, 4)), m)) for m in moves]
+
+    for name, work in {
+        "fetch": missing, "NumberReader": missing, "Spotter": missing, "Detector": lambda *_: detector,
+        "find_ball_colour": lambda *_: None, "PitchFinder": lambda *_: None, "find_pitch": lambda *_: {},
+    }.items():
+        monkeypatch.setattr(analyze, name, work)
+    _, saved = analyze.analyze(str(video), tmp_path / "out", device="cpu")
+    info = read_info(open_result(saved))
+    assert sum("no network" in note for note in info["notes"]) == 4
+    assert info["models"].keys() == {"detector", "pitch-points", "pitch-lines"}
+
+
 def test_a_broken_download_leaves_nothing_behind(monkeypatch, tmp_path):
     class Cut:
         def __enter__(self):

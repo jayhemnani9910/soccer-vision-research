@@ -20,6 +20,7 @@ GLANCE = 0.1  # chance of the best number in the first look below which the othe
 LEAST = 0.3  # chance below which a number is not written down
 NEVER = 1  # read 717 times in 16 labelled clips and never right: half a number, or a stripe
 BATCH = 32  # pictures of the video at a time
+AT_ONCE = 256  # cut-outs
 
 
 class NumberReader:
@@ -41,6 +42,8 @@ class NumberReader:
         return chance
 
     def _chances(self, crops: np.ndarray) -> np.ndarray:
+        if len(crops) > AT_ONCE:
+            return np.concatenate([self._chances(crops[i : i + AT_ONCE]) for i in range(0, len(crops), AT_ONCE)])
         if not len(crops):
             return np.zeros((0, 100))
         x = torch.from_numpy(crops).to(self.device).permute(0, 3, 1, 2)

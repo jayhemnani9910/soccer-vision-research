@@ -10,7 +10,7 @@ from conftest import FRAMES
 
 from soccer_vision import cli
 from soccer_vision.clips import cut_clips
-from soccer_vision.draw import draw, team_colours
+from soccer_vision.draw import Writer, draw, team_colours
 from soccer_vision.match import assemble
 from soccer_vision.spot import Hit
 from soccer_vision.store import open_result, read_info, save
@@ -134,6 +134,19 @@ def test_dull_shirts_are_drawn_in_clear_colours(squad, clip, fits):
     assert [max(c) - min(c) < 12 for c in team_colours(match)] == [True, True]
 
 
+def test_the_number_on_the_shirt_is_drawn(video, squad, fits, tmp_path, monkeypatch):
+    clip, said = open_clip(video), []
+    monkeypatch.setattr("soccer_vision.draw._text", lambda image, text, *_: said.append(text))
+    rows = People(*(getattr(squad, f)[squad.frame < 75] for f in squad.__dataclass_fields__))
+    read = np.where((rows.track == 2)[:, None], [23, 0.9], 0)
+    ball = {n: np.array([[416.0, 460, 0.8]]) for n in range(75)}
+    match = assemble(clip, rows, [], ball, fits, [Hit(1.0, "pass", 0.9)], read=read)
+    who = int(np.flatnonzero(match.shirt)[0])
+    draw(match, tmp_path / "a.mp4")
+    assert said.count(f"A{who} #23") == 75 and f"pass A{who} #23" in said
+    assert sum("#" in text for text in set(said)) == 2
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_annotated_video_has_the_sound_of_its_part(video, tmp_path):
     """Silence, then a tone after 2 seconds. The part starts at 1 second, so there the tone comes after 1."""
@@ -189,13 +202,16 @@ def test_ctrl_c_while_drawing_also_reaches_ffmpeg(video, tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*a.mp4"))
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_a_drawing_that_fails_leaves_nothing_behind(video, tmp_path, monkeypatch):
-    def write(self, image):
+    write = Writer.write
+
+    def broken(self, image):
         self.process.kill()  # as on a full disk
         self.process.wait()
-        raise BrokenPipeError
+        write(self, image)
 
-    monkeypatch.setattr("soccer_vision.draw.Writer.write", write)
+    monkeypatch.setattr(Writer, "write", broken)
     nobody = People(*(np.zeros((0, *shape)) for shape in [(), (), (4,), (), (), (3,)]))
     with pytest.raises(RuntimeError, match="ffmpeg could not write"):
         draw(assemble(open_clip(video), nobody, [], {}, {}, []), tmp_path / "a.mp4")

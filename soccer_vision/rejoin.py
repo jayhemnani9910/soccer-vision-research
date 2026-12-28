@@ -33,17 +33,19 @@ def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cut
         for start, b, seen, _, _ in known[lo:hi]:
             if group[a] != group[b] or bisect.bisect_right(cuts, stop) != bisect.bisect_right(cuts, start):
                 continue
-            if not may_be_one(shirt[a], shirt[b]):
-                continue
             gap = (start - stop) / fps
             distance = float(np.linalg.norm(seen - left))
             if distance <= SLACK + RUN * gap:
                 options.append((distance + gap, a, b))
     # best pairs first; every piece has at most one next and one previous piece
     after, before = {}, {}
+    numbers = {t: [shirt[t]] for t in pieces}  # one list for all pieces joined so far
     for _, a, b in sorted(options):
-        if a not in after and b not in before:
+        if a not in after and b not in before and all(may_be_one(m, n) for m in numbers[a] for n in numbers[b]):
             after[a], before[b] = b, a
+            numbers[a] += numbers[b]
+            for t in [t for t, own in numbers.items() if own is numbers[b]]:
+                numbers[t] = numbers[a]
     new = np.full(len(people), -1)
     count = 0
     for t in pieces:

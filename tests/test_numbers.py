@@ -1,9 +1,11 @@
 import numpy as np
+import torch
 from conftest import RED, people, person
 
 from soccer_vision.match import assemble
-from soccer_vision.numbers import LOOKS, number_chances, read_numbers
+from soccer_vision.numbers import LOOKS, NumberReader, number_chances, read_numbers
 from soccer_vision.teams import sure_number
+from soccer_vision.vendor.parseq.model import PARSeq
 from soccer_vision.video import open_clip
 
 
@@ -60,3 +62,29 @@ def test_every_person_is_looked_at_now_and_then(video):
     assert np.flatnonzero(read[:, 1]).tolist() == np.flatnonzero((standing.track == 0) & (standing.frame % 10 == 0))[:6].tolist()
     assert set(read[read[:, 1] > 0, 0]) == {8}
     assert asked == [(8, len(LOOKS), 32, 128, 3)]
+
+
+def test_only_who_may_have_a_number_is_looked_at_again(monkeypatch):
+    monkeypatch.setattr("soccer_vision.numbers.AT_ONCE", 2)
+    sizes = []
+
+    class Net:
+        def __call__(self, x, length):
+            sizes.append(len(x))
+            sure = x[:, 0, 0, 0] > 0  # a white picture says 7, a black one nothing
+            scores = torch.zeros(len(x), length + 1, 95)
+            scores[sure, 0, 8] = scores[sure, 1, 0] = 20
+            return scores
+
+    reader = object.__new__(NumberReader)
+    reader.device, reader.net = "cpu", Net()
+    looks = np.zeros((5, len(LOOKS), 32, 128, 3), np.uint8)
+    looks[[1, 3, 4]] = 255
+    chance = reader(looks)
+    assert chance.argmax(1).tolist() == [0, 7, 0, 7, 7] and chance[1, 7] > 0.99 and not chance[0].any()
+    assert sizes == [2, 2, 1] + 3 * [2, 1]
+
+
+def test_the_network_runs():
+    with torch.inference_mode():
+        assert PARSeq().eval()(torch.zeros(2, 3, 32, 128), 2).shape == (2, 3, 95)

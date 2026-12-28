@@ -34,7 +34,7 @@ The folder then holds:
 
 - `annotated.mp4`: the video with players, ball, events and a small pitch map drawn on it.
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
-- `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
+- `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete. Delete it first in a folder that someone sent you: these files can run code when `analyze` opens them.
 
 `clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept, but a video fetched from a link has none.
 

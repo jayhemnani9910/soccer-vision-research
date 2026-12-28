@@ -80,7 +80,7 @@ These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game
 
 Measure it yourself with `evaluation/score.py`.
 
-Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots; whether each one really was a shot has not been checked. A replay can show up as a second shot.
+Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots, all with the right team. Some of them are crosses or touches just before the shot; how many was not counted.
 
 Highlights work too. In six videos of 3 to 10 minutes from La Liga, the Bundesliga, the Eredivisie and the Women's Super League, 63 of the 64 shots listed have the right team, and one, from another camera, has none. Two of the six were used to correct mistakes in this, the other four were right at once.
 
@@ -90,7 +90,7 @@ What it does not do:
 
 - No names and no shirt numbers. A player number is one track, and a player who leaves the picture comes back with a new number.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
-- Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, 60 shots were listed and one of them was a replay.
+- Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, one of about 60 listed shots was a replay.
 - Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
 - Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
 - One video at a time: no playlists, no live streams.

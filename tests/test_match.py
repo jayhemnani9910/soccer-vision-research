@@ -8,7 +8,8 @@ from soccer_vision.ground import Fit, fill_between, steady, to_pitch
 from soccer_vision.match import _kicker, _smooth, assemble, crowded_share, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
-from soccer_vision.teams import GOALKEEPER, REFEREE, judge_shirts, split_by_shirt, team_colours
+from soccer_vision.teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, split_by_shirt, team_colours
+from soccer_vision.track import People
 
 
 def number_at(match, x, y):
@@ -364,3 +365,34 @@ def test_a_penalty(clip):
     fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 1000, 20)}
     event = assemble(clip, rows, [800], ball_at(-41, 0, range(1000)), fits, [Hit(36.0, "shot", 0.9)]).events[0]
     assert event.player > 0 and event.goal_x == -52.5
+
+
+@pytest.mark.parametrize("role", [PLAYER, GOALKEEPER])
+def test_a_coach_in_the_goalkeepers_colour(clip, fits, squad, role):
+    both = people(list(zip(*vars(squad).values())), person(40, -10, 33.5, YELLOW, role=role, frames=range(60)))
+    match = assemble(clip, both, [], {}, fits, [])
+    coach = match.people.track[match.people.box[:, 3] == 16 * 33.5 + 540][0]
+    assert (match.role[coach], match.team[coach]) == (REFEREE, -1)
+    assert (match.role == GOALKEEPER).sum() == 1
+
+
+def test_the_goalkeepers_shirt_settles_who_attacks(clip):
+    """Highlights: red defends the left goal, then the right one. In the last scene the teams are mixed up."""
+    clip = replace(clip, stop=1000)
+    first, second, third = range(200), range(200, 800), range(800, 1000)
+
+    def scene(n, sign, back, front, keeper, frames):
+        return (
+            *(person(n + i, sign * (46 - 2 * i), 5 * i - 15, back, frames=frames) for i in range(6)),
+            *(person(n + 10 + i, sign * (38 - 2 * i), 5 * i - 12, front, frames=frames) for i in range(6)),
+            person(n + 20, sign * 51, 0, keeper, role=GOALKEEPER, frames=frames),
+        )
+
+    rows = people(*scene(0, -1, RED, WHITE, YELLOW, first), *scene(100, -1, WHITE, RED, BLACK, second), *scene(200, 1, WHITE, RED, YELLOW, third))
+    fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 1000, 20)}
+    by_white = []
+    for keep in (True, False):
+        used = rows if keep else People(*(v[rows.role != GOALKEEPER] for v in vars(rows).values()))
+        match = assemble(clip, used, [200, 800], {}, fits, [Hit(36.0, "shot", 0.9)])
+        by_white.append(match.colours[match.events[0].team, 0] > 150)
+    assert by_white == [True, False]  # white shoots at the keeper of red; without the keeper nobody can tell

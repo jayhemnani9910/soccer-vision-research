@@ -1,4 +1,6 @@
 import time
+from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -57,6 +59,17 @@ def test_a_yellow_ball_is_known_by_the_pictures_that_tell(video):
     assert repaints(*[yellow] * 5, white, white)
     assert not repaints(*[yellow] * 5, *[white] * 5)
     assert not repaints(*[(0.55, 0.6)] * 20)  # a white ball that is a little yellow in the light
+
+
+def test_a_longer_video_is_looked_at_more(video, monkeypatch):
+    asked = []
+    monkeypatch.setattr("soccer_vision.detect.samples", lambda clip, count: asked.append(count) or iter(()))
+    clip = open_clip(video)
+    for seconds in (120, 121):
+        detector = SimpleNamespace(repaint=True)
+        find_ball_colour(replace(clip, stop=int(clip.start + seconds * clip.fps)), detector)
+        assert detector.repaint is False
+    assert asked == [40, 80]
 
 
 def test_samples_are_spread(video):

@@ -3,6 +3,7 @@
 import math
 import queue
 import shutil
+import subprocess
 import threading
 import time
 from collections.abc import Iterator
@@ -106,8 +107,25 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
     stop = total if duration_s is None else min(total, start + round(duration_s * fps))
     if start >= stop:
         raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
+    if _drifts(path, fps, total, start, stop):
+        raise ValueError(f"The frame rate of {path} changes along the way. {REPAIR}")
     height, width = first.shape[:2]
     return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / rate)))
+
+
+def _drifts(path: str | Path, fps: float, total: int, start: int, stop: int) -> bool:
+    """Whether the frames get away from an even clock. `frames` sees that too, but maybe an hour into a match."""
+    if not shutil.which("ffprobe"):
+        return False
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"]
+    shown = subprocess.run([*command, str(Path(path).resolve())], capture_output=True, text=True).stdout
+    times = [line.rstrip(",") for line in shown.split()]
+    # some files have a packet for each half of a frame, or no times: then it is left to `frames`
+    if abs(len(times) - total) > max(5, 0.01 * total) or "N/A" in times:
+        return False
+    times = np.sort(np.array(times, float))[start:stop]
+    ahead_s = times - np.arange(len(times)) / fps
+    return bool(len(times)) and np.abs(ahead_s - ahead_s[0]).max() > CLOCK_SLACK_S
 
 
 def ahead(items: Iterator, size: int = 8) -> Iterator:

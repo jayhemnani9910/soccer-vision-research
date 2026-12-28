@@ -9,7 +9,7 @@ import torch
 
 from . import finder
 from .detect import BATCH, Detector, detect, find_ball_colour
-from .match import Match, assemble
+from .match import Match, assemble, crowded_share
 from .motion import Motion
 from .pick import weigh
 from .pitch import PitchFinder, find_pitch
@@ -25,6 +25,7 @@ SAVE_EVERY_S = 300
 LONG = 5_000  # frames from which it pays to compile the networks for people and ball
 LONG_REST = 40_000  # the same for pitch and events: slower to compile, and used less
 WIDE = 2.5  # wider than any film or TV picture: a stitched panorama
+CROWDED = 0.1  # share of frames with too many people in a team that is worth a warning
 QUICK_RATE = 12.5  # frames a second in quick mode
 
 # the source files whose change makes a saved step out of date
@@ -117,11 +118,13 @@ def analyze(
 
     `quick` looks at every second picture, leaves out the slowest ball model and looks for events half as often."""
     device = device or pick_device()
+    if not is_link(source) and not Path(source).is_file():
+        raise ValueError(f"No such file: {source}")
+    # full paths: ffmpeg takes a name like "derby-2:1.mp4" for a web address
+    out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    video = download(source, out) if is_link(source) else Path(source)
-    if not video.is_file():
-        raise ValueError(f"No such file: {video}")
-    if video.resolve().parent == out.resolve() and video.name in (ANNOTATED, f"part.{ANNOTATED}"):
+    video = (download(source, out) if is_link(source) else Path(source)).resolve()
+    if video.parent == out and video.name in (ANNOTATED, f"part.{ANNOTATED}"):
         raise ValueError(f"{video} would be overwritten: use another output folder")
     clip = open_clip(video, start_s, duration_s, QUICK_RATE if quick else 25)
     notes, without = [], []
@@ -156,11 +159,15 @@ def analyze(
         print(notes[-1])
     match = assemble(clip, people, cuts, balls, fits, hits, moves)
     if match.colours is None:
-        notes.append("No teams: too few players were seen")
+        notes.append("No teams: too few players were seen, or their shirts look alike")
+    crowded = crowded_share(match)
+    if crowded > CROWDED:
+        notes.append(f"Teams are unsure: one of them has more than 11 people in {crowded:.0%} of frames. Low sun, or people beside the pitch, can cause this")
     if not fits:
         notes.append("No positions in metres: the pitch markings could not be matched")
-    # these belong to the result that is about to be replaced
+    path = save(match, source, out, notes)
+    # these belong to the result that was just replaced
     (out / ANNOTATED).unlink(missing_ok=True)
     for table in EXPORTED:
         (out / "csv" / f"{table}.csv").unlink(missing_ok=True)
-    return match, save(match, source, out, notes)
+    return match, path

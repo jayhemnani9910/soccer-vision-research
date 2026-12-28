@@ -7,7 +7,7 @@ import pytest
 from conftest import FRAMES
 
 from soccer_vision import cli
-from soccer_vision.draw import draw
+from soccer_vision.draw import draw, team_colours
 from soccer_vision.match import assemble
 from soccer_vision.spot import Hit
 from soccer_vision.store import open_result, read_info, save
@@ -43,7 +43,12 @@ def test_show_and_events(result, capsys):
     assert "at the ball in 200 of 200 frames (100%)" in out
     assert cli.main(["events", str(result), "--type", "shot"]) == 0
     assert capsys.readouterr().out.startswith("00:06.0  shot")
-    assert cli.main(["events", str(result), "--team", "B"]) == 0
+    # the shot is in front of the goal of A, so it is one of B
+    for team, event in ("A", "pass"), ("B", "shot"):
+        assert cli.main(["events", str(result), "--team", team]) == 0
+        lines = capsys.readouterr().out.splitlines()
+        assert [line.split()[1] for line in lines] == [event]
+    assert cli.main(["events", str(result), "--type", "header"]) == 0
     assert capsys.readouterr() == ("", "no such events\n")
 
 
@@ -90,3 +95,21 @@ def test_annotated_video_has_every_frame(video, squad, fits, tmp_path):
 @pytest.mark.parametrize("seconds, shown", [(0, "00:00.0"), (59.94, "00:59.9"), (59.96, "01:00.0"), (3599.97, "60:00.0")])
 def test_clock(seconds, shown):
     assert cli.clock(seconds) == shown
+
+
+@pytest.mark.parametrize("content", [b"", b"no database", b"SQLite format 3\x00 and then cut off"])
+def test_damaged_results_give_a_message(tmp_path, capsys, content):
+    (tmp_path / "match.db").write_bytes(content)
+    for command in ("show", "events", "export"):
+        assert cli.main([command, str(tmp_path)]) == 1
+        assert "could not be read" in capsys.readouterr().err
+
+
+def test_dull_shirts_are_drawn_in_clear_colours(squad, clip, fits):
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.colours = np.array([[118.0, 118, 135], [138, 128, 107]])  # green and blue as a camera saw them
+    (green, blue) = np.array(team_colours(match), int)
+    assert np.abs(green - blue).max() > 100
+    assert green.argmax() == 1 and blue.argmax() == 0
+    match.colours = np.array([[20.0, 128, 126], [230, 127, 129]])  # black and white stay that
+    assert [max(c) - min(c) < 12 for c in team_colours(match)] == [True, True]

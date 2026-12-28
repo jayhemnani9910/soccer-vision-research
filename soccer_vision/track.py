@@ -1,5 +1,6 @@
 """Follow people from frame to frame, and find camera cuts."""
 
+from collections import deque
 from dataclasses import dataclass
 
 import cv2
@@ -7,8 +8,14 @@ import numpy as np
 
 from .detect import FrameBoxes
 
-CUT_ALIGN = 0.3  # a pan only shifts the picture (measured: 0.68 and up); after a cut nothing lines up
+CUT_ALIGN = 0.3  # after a cut nothing lines up
+PAN_ALIGN = 0.65  # a pan only shifts the picture (measured: 0.68 and up)
 CUT_CHANGE = 18.0  # mean change in grey level; pans in the same clips stayed under 12
+CUT_JUMP = 1.5  # times the change of the frames just before; a shaky close-up changes as much all the time (up to 1.2)
+CUT_BEFORE = 4  # frames
+CUT_COLOURS = 0.3  # share of the picture in other colours; the frames of a shaky close-up stayed under 0.28
+SLOW_CUT_S = 0.5  # a wipe or fade: no frame jumps, but after this long most of the picture has other colours
+SLOW_CUT = 0.7  # found 141 of 142 edges of replay logos in a whole match
 SHIRT_MIN_PIXELS = 40
 GRASS_LIKE = 10  # Lab a and b: green this close to the grass at someone's feet is grass, other green may be a shirt
 GREEN_SHIRT = 0.3  # this much of such green makes a green shirt
@@ -44,18 +51,53 @@ def rows_by(labels: np.ndarray) -> dict[int, np.ndarray]:
 
 
 class CutFinder:
-    def __init__(self):
+    """Tells when another shot starts: at once, or faded or wiped in, as with the logo around a replay."""
+
+    def __init__(self, rate: float):
         self.last = None
+        self.shaking = deque([0.0], CUT_BEFORE)
+        self.before = deque(maxlen=max(2, round(SLOW_CUT_S * rate) + 1))  # grey picture and colours
         self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
 
     def __call__(self, image: np.ndarray) -> bool:
-        small = cv2.cvtColor(cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-        last, self.last = self.last, small.astype(np.float32)
-        if last is None or np.abs(self.last - last).mean() < CUT_CHANGE:
+        small = cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA)
+        last, self.last = self.last, cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        self.before.append((self.last, _colours(small)))
+        if last is None or not (self._jumps(last) or self._slowly_changed()):
+            return False
+        now = self.before.pop()
+        self.before.clear()
+        self.before.append(now)
+        return True
+
+    def _slowly_changed(self) -> bool:
+        (old, old_colours), (new, new_colours) = self.before[0], self.before[-1]
+        if len(self.before) < self.before.maxlen or _other_colours(old_colours, new_colours) < SLOW_CUT:
+            return False
+        # when the camera adapts to sun or shade all colours change, but the picture stays where it was
+        return cv2.phaseCorrelate(old, new, self.window)[1] < CUT_ALIGN
+
+    def _jumps(self, last: np.ndarray) -> bool:
+        change, shaking = np.abs(self.last - last).mean(), max(self.shaking)
+        self.shaking.append(0.0)
+        if change < CUT_CHANGE / CUT_JUMP:  # too little to matter, now or for the next frames
             return False
         _, align = cv2.phaseCorrelate(last, self.last, self.window)
-        return align < CUT_ALIGN
+        if align < PAN_ALIGN:
+            self.shaking[-1] = change
+        if align >= CUT_ALIGN or change < CUT_CHANGE:
+            return False
+        return change > CUT_JUMP * shaking or _other_colours(self.before[-2][1], self.before[-1][1]) > CUT_COLOURS
 
+
+def _colours(image: np.ndarray) -> np.ndarray:
+    """How much of each of 512 colours is in the picture. Shaking hardly changes that, another shot does."""
+    b, g, r = (cv2.resize(image, (48, 27), interpolation=cv2.INTER_AREA) >> 5).reshape(-1, 3).T.astype(int)
+    return np.bincount(b * 64 + g * 8 + r, minlength=512) / len(b)
+
+
+def _other_colours(a: np.ndarray, b: np.ndarray) -> float:
+    return np.abs(a - b).sum() / 2
 
 def shirt_colours(image: np.ndarray, box: np.ndarray, grass: np.ndarray) -> np.ndarray:
     """Median Lab colour of the upper body without anything green, the same without grass only, and how much other
@@ -119,7 +161,7 @@ class Tracker:
         self.blocks = []  # one tuple of arrays per frame
         self.grass = []
         self.cuts = []
-        self.is_cut = CutFinder()
+        self.is_cut = CutFinder(rate)
         self.first_id = 0  # ids start again after a cut, so they are shifted
         self.next_id = 0
         self._restart()

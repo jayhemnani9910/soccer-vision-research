@@ -21,9 +21,12 @@ def test_the_extra_models_run_only_when_the_detector_is_unsure():
     calls = []
     finder = BallFinder("cpu", MODELS)
     finder.small = lambda pictures, least: calls.append(len(pictures)) or [np.zeros((0, 6))] * len(pictures)
-    pictures, still, nobody = upload([np.zeros((36, 64, 3), np.uint8)] * 2, "cpu"), [np.eye(3)] * 2, [np.zeros((0, 4))] * 2
+    pictures, still = upload([np.zeros((36, 64, 3), np.uint8)] * 2, "cpu"), [np.eye(3)] * 2
+    crowd, few = np.zeros((4, 4)), np.zeros((3, 4))
     sure, weak = np.array([[10.0, 10, 0.9]]), np.array([[10.0, 10, 0.3]])
-    finder(pictures, still, [sure, sure], nobody)
+    finder(pictures, still, [sure, sure], [crowd, crowd])
     assert not calls
-    finder(pictures, still, [sure, weak], nobody)
+    finder(pictures, still, [weak, weak], [few, few])  # a close-up
+    assert not calls
+    finder(pictures, still, [sure, weak], [few, crowd])
     assert calls == [2]

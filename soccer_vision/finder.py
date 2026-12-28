@@ -10,6 +10,7 @@ from .weights import fetch
 from .yolo import Yolo, compiled
 
 SURE = 0.6  # with the detector this sure of the ball in all pictures, the others add nothing
+FEW_PEOPLE = 4  # with fewer in view it is a close-up: a third of a whole match, and no events are told there
 SMALL_MIN = 0.02  # weak candidates are welcome: pick.py weighs them all
 HEAT_MIN = 0.05
 TILES, OVERLAP = 2, 0.15  # the three-frame model sees 512x288 pixels, so it gets the picture in 2x2 parts
@@ -40,8 +41,9 @@ class BallFinder:
         width = pictures.shape[3]
         nothing = [np.zeros((0, 3))] * len(pictures)
         unsure = min(ball[:, 2].max(initial=0) for ball in balls) < SURE
-        small = self._small(pictures) if self.small and unsure else nothing
-        heat = self._heat(pictures, moves) if self.net is not None and unsure else nothing
+        look = unsure and max(len(boxes) for boxes in people) >= FEW_PEOPLE
+        small = self._small(pictures) if self.small and look else nothing
+        heat = self._heat(pictures, moves) if self.net is not None and look else nothing
         return [
             Seen(merge([ball, s, h], width / 1920), box, move) for ball, s, h, box, move in zip(balls, small, heat, people, moves)
         ]

@@ -66,7 +66,7 @@ def test_not_a_video(tmp_path):
 
 
 def test_finds_the_one_cut(video):
-    is_cut = CutFinder()
+    is_cut = CutFinder(25)
     assert [n for n, image in open_clip(video).frames() if is_cut(image)] == [50]
 
 
@@ -95,7 +95,7 @@ def test_progress_counts_the_part_that_was_done_before(video, monkeypatch, capsy
 def test_a_pan_is_not_a_cut():
     wide = cv2.GaussianBlur(np.random.default_rng(0).integers(0, 255, (180, 900, 3), np.uint8), (0, 0), 6)
     wide = cv2.normalize(wide, None, 0, 255, cv2.NORM_MINMAX)
-    is_cut = CutFinder()
+    is_cut = CutFinder(25)
     assert not any(is_cut(wide[:, x : x + 320]) for x in range(0, 500, 10))
     assert is_cut(wide[::-1, :320])
 
@@ -117,3 +117,22 @@ def test_ahead_keeps_order_passes_errors_and_can_be_left():
 def test_bad_link_is_a_plain_message(tmp_path):
     with pytest.raises(ValueError, match="Cannot download"):
         download("http://127.0.0.1:9/match.mp4", tmp_path)
+
+
+@pytest.mark.parametrize("info, message", [
+    ({"_type": "playlist", "entries": iter(())}, "not one video"),
+    ({"_type": "url", "url": "list"}, "not one video"),
+    ({"is_live": True}, "live stream"),
+    (None, "not one video"),
+])
+def test_only_a_single_finished_video_is_downloaded(tmp_path, monkeypatch, info, message):
+    import yt_dlp
+
+    class Fake(yt_dlp.YoutubeDL):
+        def extract_info(self, url, download=True, **more):
+            assert not download, "this would fetch the whole list"
+            return {"_type": "playlist"} if url == "list" else info
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
+    with pytest.raises(ValueError, match=message):
+        download("https://example.org/x", tmp_path)

@@ -1,4 +1,6 @@
 import hashlib
+import http.client
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -7,6 +9,7 @@ import pytest
 from soccer_vision import analyze, weights
 from soccer_vision.analyze import Steps
 from soccer_vision.detect import FrameBoxes
+from soccer_vision.draw import draw
 from soccer_vision.pick import Seen
 from soccer_vision.store import open_result, read_info
 from soccer_vision.video import open_clip
@@ -93,10 +96,12 @@ def test_a_long_video_goes_on_where_it_was_saved(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("size, quick, looks, said", [((640, 360), False, 50, []), ((640, 360), True, 25, ["Quick"]), ((640, 168), False, 50, ["wide"])])
 def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, looks, said):
+    monkeypatch.chdir(tmp_path)
     writer = cv2.VideoWriter(str(tmp_path / "in.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 25, size)
     for _ in range(50):
         writer.write(np.zeros((size[1], size[0], 3), np.uint8))
     writer.release()
+    (tmp_path / "in.mp4").rename("derby-2:1.mp4")  # to ffmpeg this looks like a web address
     seen, used = [], {}
 
     def detector(images, moves):
@@ -110,8 +115,28 @@ def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, l
     monkeypatch.setattr(analyze, "PitchFinder", lambda device, fast: None)
     monkeypatch.setattr(analyze, "find_pitch", lambda clip, finder: {})
     monkeypatch.setattr(analyze, "Spotter", lambda device, hop, fast: lambda clip: [])
-    _, saved = analyze.analyze(str(tmp_path / "in.mp4"), tmp_path / "out", device="cpu", quick=quick)
+    match, saved = analyze.analyze("derby-2:1.mp4", Path("out-2:1"), device="cpu", quick=quick)
+    draw(match, saved.with_name("annotated.mp4"))
+    assert open_clip(saved.with_name("annotated.mp4")).stop == looks
     notes = read_info(open_result(saved))["notes"]
     assert len(seen) == looks
     assert used["without"] == (("ball-heatmap",) if quick else ())
     assert [word for word in ("Quick", "wide") if any(word in note for note in notes)] == said
+
+
+def test_a_broken_download_leaves_nothing_behind(monkeypatch, tmp_path):
+    class Cut:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def read(self, size):
+            raise http.client.IncompleteRead(b"half")
+
+    monkeypatch.setenv("SOCCER_VISION_CACHE", str(tmp_path))
+    monkeypatch.setattr(weights.urllib.request, "urlopen", lambda *_, **__: Cut())
+    with pytest.raises(weights.DownloadError, match="Could not download"):
+        weights.fetch("small-ball")
+    assert not list(tmp_path.iterdir())

@@ -4,6 +4,10 @@ Give it a soccer match video. It finds the players, their teams, the ball, where
 
 Everything runs on your own computer with free, ready-made models. Nothing is uploaded.
 
+![Players with team and number, the ball, the current event and a small pitch map drawn on a match video](docs/demo.gif)
+
+*Real output of the tool, not touched up. Video: NK Nafta 1903, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:NK_Nafta_1903_-_Kaposv%C3%A1ri_R%C3%A1k%C3%B3czi_3-2.webm), with rings, labels and map added.*
+
 ```bash
 git clone https://github.com/jayhemnani9910/soccer-vision-research
 cd soccer-vision-research
@@ -31,56 +35,66 @@ The folder then holds:
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
 
-You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow.
+You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
 
 Measured on a laptop with an RTX 3070 (8 GB):
 
 | | Normal | `--quick` |
 |---|---|---|
 | 4 minutes of video | 6 min 10 s | 3 min 39 s |
-| 95 minutes of video | 2 h 21 min | not measured |
+| A whole match, 100 minutes | 2 h 39 min | 1 h 14 min, with the download |
 
-The long one used at most 3.3 GB of memory and 3.2 GB of disk, nearly all of it for the annotated video. It was stopped by force on the way and went on where it was. Such a run is saved every five minutes of video.
+The match is Portugal v Spain 2018, from FIFA's YouTube channel. It used at most 3.6 GB of memory and 6 GB of disk, nearly all of it for the annotated video. The slowest step, finding people and ball, is saved every five minutes of video, the others when they are done: a run stopped by force on the way went on where it was.
 
 ## What to expect
 
 Use footage from one main camera high beside the pitch, as on TV. Then:
 
-These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them and only checked on the other 9, so trust the middle column most.
+These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect a little less on your video.
 
-| | All 28 clips | The 9 only checked | `--quick`, all 28 |
-|---|---|---|---|
-| People found | 93% | 93% | 92% |
-| Boxes that are really a person | 95% | 95% | 96% |
-| Right role (player, goalkeeper, referee) | 98% | 98% | 98% |
-| Right team | 97% | 97% | 96% |
-| Following a person (HOTA, 0 to 1) | 0.62 | 0.60 | 0.61 |
-| Ball found | 74% | 63% | 65% |
-| Ball in the right spot when shown | 88% | 83% | 87% |
-| People given a place on the pitch | 98% | 100% | 98% |
-| Error of that place, middle value | 0.6 m | 0.6 m | 0.6 m |
-| Labelled passes found | 51 of 60 | 12 of 14 | 49 of 60 |
+| | Normal | `--quick` |
+|---|---|---|
+| People found | 93% | 92% |
+| Boxes that are really a person | 95% | 96% |
+| Right role (player, goalkeeper, referee) | 99% | 98% |
+| Right team | 97% | 97% |
+| Right team, goalkeepers only | 84% | 75% |
+| Following a person (HOTA, 0 to 1) | 0.62 | 0.61 |
+| Ball found | 74% | 65% |
+| Ball in the right spot when shown | 88% | 87% |
+| People given a place on the pitch | 98% | 98% |
+| Error of that place, middle value | 0.6 m | 0.6 m |
+| Passes reported at the right moment | 51 of 60 | 49 of 60 |
+| ... and for the right team | 41 of 60 | 42 of 60 |
 
-Clips differ a lot: the ball was found in 39% to 97% of its frames. It also reports passes that are not in the labels: 140 in all, for the 60 labelled ones. Measure it yourself with `evaluation/score.py`.
+- Clips differ a lot: the ball was found in 39% to 97% of its frames.
+- The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 140 for these 60.
+- Frames where the ball is shown but has no label (434 of them) are not counted.
 
-Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were right, while 312 were played.
+Measure it yourself with `evaluation/score.py`.
+
+Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots; whether each one really was a shot has not been checked. A replay can show up as a second shot.
+
+Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were at a moment tagged by hand, while 312 were played. `--quick` did as well there. In low sun, white shirts seen from their shaded side are sometimes put in the darker team; `show` warns when a team often has more than 11 people.
 
 What it does not do:
 
 - No names and no shirt numbers. A player number is one track, and a player who leaves the picture comes back with a new number.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
 - Close-ups and replays are not recognised as such. Events are left out when few people are in view.
-- Worn or faint pitch lines mean no pitch positions. `show` says how many frames were placed.
-- "Nearest to the ball" is not the official possession figure.
+- Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
+- Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
+- One video at a time: no playlists, no live streams.
+- "At the ball" is not the official possession figure.
 
 ## How it works
 
-1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. A yellow ball is noticed at the start and handled.
+1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. They are left out of close-ups, so the ball is often not marked there. A yellow ball is noticed at the start and handled.
 2. BoT-SORT follows people from frame to frame, starting again at each camera cut.
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
 4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place.
 5. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
-6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. Each goes to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
+6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 
 ## Older experiment
 
@@ -94,7 +108,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Copyright (C) 2026 Jay Hemnani. Licensed under the [GNU AGPL v3.0](LICENSE), because the tool is built on [Ultralytics](https://github.com/ultralytics/ultralytics), which is AGPL-3.0. Code under `soccer_vision/vendor/` keeps its own licence: PnLCalib is GPL-2.0-or-later, T-DEED is GPL-3.0, WASB is MIT.
 
-The models are not part of this repository. Each is downloaded from its author:
+The models are not part of this repository. Each is downloaded from its author. What the football detector was trained on is not stated by its author:
 
 | Model | Used for | Licence |
 |---|---|---|

@@ -1,9 +1,11 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
 
 from soccer_vision.ground import Fit, fill_between, steady, to_pitch
-from soccer_vision.match import assemble, frames_at_ball
+from soccer_vision.match import _kicker, assemble, crowded_share, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, REFEREE, judge_shirts, split_by_shirt, team_colours
@@ -231,12 +233,13 @@ def test_rejoin_needs_same_team_reach_and_no_cut():
 
 def test_camera_is_carried_along_close_to_a_fit_in_the_same_shot(clip):
     """The camera swings one pixel a frame, then the other way: a straight line between the fits would be wrong."""
+    clip = replace(clip, stop=400)
     shift = [min(n, 40 - n) if n <= 40 else 0 for n in clip.numbers]
     at = [np.array([[1, 0, s], [0, 1, 0], [0, 0, 1]]) for s in shift]
     moves = {n: at[n] @ np.linalg.inv(at[n - 1]) for n in clip.numbers[1:]}
-    fits = {n: Fit(at[n] @ MATRIX, None, 1) for n in (0, 40, 199)}
+    fits = {n: Fit(at[n] @ MATRIX, None, 1) for n in (0, 40, 399)}
     full = fill_between(fits, clip, [], moves)
-    assert sorted(full) == [*range(91), *range(149, 200)]  # 2 seconds past the fits; the hole of 6.4 s stays
+    assert sorted(full) == [*range(91), *range(349, 400)]  # 2 seconds past the fits; the hole of 14.4 s stays
     assert to_pitch(full[20], np.array([[980.0, 540]])) == pytest.approx(np.array([[0.0, 0]]), abs=1e-6)
     # the fit at 40 says nothing about the shot before the cut
     cut = fill_between({40: fits[40]}, clip, [30], moves)
@@ -256,3 +259,60 @@ def test_a_blue_shirt_near_the_camera_is_no_referee():
     shirts = people(person(0, 0, 0, colours[0]), person(1, 5, 0, near), person(2, 10, 0, other_hue), person(3, 15, 0, black))
     odd, _ = judge_shirts(shirts, colours)
     assert odd.tolist() == [False, False, True, True]
+
+
+def test_a_referee_is_not_the_second_team():
+    """Eight people in red and a referee the detector calls a player: that is one team, so no teams are named."""
+    reds = [person(i, 3 * i - 20, 0, RED) for i in range(8)]
+    assert team_colours(people(*reds, person(9, 20, 10, BLACK)), 25) is None
+    assert team_colours(people(*reds, *(person(10 + i, 3 * i, 10, BLACK) for i in range(4))), 25) is not None
+
+
+def test_too_many_people_in_a_team_are_noticed(clip, fits):
+    reds = [person(i, 3 * i - 40, 0, RED, frames=range(FRAMES if i < 11 else FRAMES // 4)) for i in range(13)]
+    whites = [person(20 + i, 3 * i - 30, 15, WHITE) for i in range(8)]
+    match = assemble(clip, people(*reds, *whites), [], {}, fits, [])
+    assert crowded_share(match) == pytest.approx(0.25, abs=0.02)
+
+
+def test_a_pass_belongs_to_the_team_that_had_the_ball(clip, squad, fits):
+    """The ball flies past one man of the other side just as the pass is spotted."""
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.holder = {**{n: (4, 0) for n in range(80, 95)}, **{n: (9, 1) for n in range(95, 98)}, **{n: (-1, -1) for n in range(98, 101)}}
+    assert _kicker(match, 100, True) == (4, 0)
+    assert _kicker(match, 97, False) == (9, 1)  # anything else is done by whoever is there
+    match.holder = {99: (-1, 1)}
+    assert _kicker(match, 100, True) == (-1, 1)  # two of one team equally near
+    match.holder = {}
+    assert _kicker(match, 100, True) == (-1, -1)
+
+
+def test_a_shot_is_by_the_team_that_attacks_that_goal(clip, fits, squad):
+    """Seen in a real match: the defender beside the ball got the goal."""
+    white = number_at(assemble(clip, squad, [], {}, fits, []), -25, -12)
+    for place, player in ((-40, -15), -1), ((-25, -12), white):  # beside a red defender, beside a white attacker
+        event = assemble(clip, squad, [], ball_at(*place), fits, [Hit(4.0, "shot", 0.9)]).events[0]
+        assert (event.team, event.player) == (1, player)
+    # without the pitch there is only who was nearest
+    assert assemble(clip, squad, [], ball_at(-40, -15), {}, [Hit(4.0, "shot", 0.9)]).events[0].team == 0
+
+
+def test_a_goalkeeper_of_unknown_team_can_pass(clip, squad):
+    match = assemble(clip, squad, [], {}, {}, [])
+    match.holder = {**{n: (13, -1) for n in range(80, 97)}, 97: (-1, -1), 98: (4, 0), 99: (4, 0)}
+    assert _kicker(match, 99, True) == (13, -1)
+
+
+def test_in_highlights_the_other_half_does_not_decide_who_shot(clip):
+    """Four seconds of the first half, in which white attacks the left goal, then the second half with the ends changed."""
+    clip = replace(clip, stop=700)
+    first, second = range(100), range(100, 700)
+    rows = people(
+        *(person(i, -46 + 2 * i, 5 * i - 15, RED, frames=first) for i in range(6)),
+        *(person(10 + i, -38 + 2 * i, 5 * i - 12, WHITE, frames=first) for i in range(6)),
+        *(person(20 + i, -46 + 2 * i, 5 * i - 15, WHITE, frames=second) for i in range(6)),
+        *(person(30 + i, -38 + 2 * i, 5 * i - 12, RED, frames=second) for i in range(6)),
+    )
+    fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 700, 20)}
+    match = assemble(clip, rows, [100], ball_at(-38, -12, range(700)), fits, [Hit(2.0, "shot", 0.9), Hit(20.0, "shot", 0.9)])
+    assert [match.colours[e.team, 0] > 150 for e in match.events] == [True, False]  # white, then red

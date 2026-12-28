@@ -1,6 +1,7 @@
 """Command line: soccer-vision analyze, show, events, export."""
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ def _analyze(args) -> None:
     match, path = analyze(args.source, out, args.start, args.duration, args.device, args.quick)
     if not args.no_video:
         print("drawing ...", flush=True)
-        draw(match, out / ANNOTATED)
+        draw(match, path.with_name(ANNOTATED))
     print()
     _show(argparse.Namespace(result=path))
     print(f"\nSaved in {out}")
@@ -120,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
         args.run(args)
     except (ValueError, RuntimeError, OSError) as e:
         print(f"soccer-vision: {e}", file=sys.stderr)
+        return 1
+    except sqlite3.Error as e:
+        print(f"soccer-vision: the results could not be read or written ({e})", file=sys.stderr)
         return 1
     return 0
 

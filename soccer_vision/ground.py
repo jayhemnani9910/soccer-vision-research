@@ -13,8 +13,8 @@ from .video import Clip
 
 LENGTH, WIDTH = 105.0, 68.0  # the camera fit assumes a pitch of this size
 MAX_JUMP = 30.0  # metres; a match camera turns but stays where it is, so a fit that moves it is wrong
-MAX_GAP_S = 6.0  # a hole between two fits up to this long is filled in
-MAX_CARRY_S = 2.0  # with a fit on one side only, it is trusted this long
+MAX_GAP_S = 10.0  # a hole between two fits up to this long is filled in (measured: 1.0 m off then, 1.6 m at 10 to 14)
+MAX_CARRY_S = 2.0  # with a fit on one side only, it is trusted this long: it drifts about half a metre a second
 
 
 @dataclass

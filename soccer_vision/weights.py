@@ -4,6 +4,7 @@ Nothing is redistributed. Each file is downloaded once, from its author, on firs
 """
 
 import hashlib
+import http.client
 import os
 import urllib.request
 from dataclasses import dataclass
@@ -104,7 +105,8 @@ def fetch(name: str) -> Path:
             with urllib.request.urlopen(request, timeout=60) as r, open(part, "wb") as f:
                 while chunk := r.read(1 << 20):
                     f.write(chunk)
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
+            part.unlink(missing_ok=True)
             raise DownloadError(f"Could not download {w.file} ({e}). Get it from {w.source} and save it as {path}") from e
         if _sha256(part) != w.sha256:
             # a full or moved download page answers with a web page instead of the file

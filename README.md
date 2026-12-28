@@ -83,7 +83,7 @@ Measure it yourself with `evaluation/score.py`.
 
 Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots, all with the right team. Some of them are crosses or touches just before the shot; how many was not counted.
 
-Highlights work too. In six videos of 3 to 10 minutes from La Liga, the Bundesliga, the Eredivisie and the Women's Super League, 63 of the 64 shots listed have the right team, and one, from another camera, has none. Two of the six were used to correct mistakes in this, the other four were right at once.
+Highlights work too. In six videos of 3 to 10 minutes from La Liga, the Bundesliga, the Eredivisie and the Women's Super League, all 64 shots listed have the right team. Three of the six were used to correct mistakes in this, the other three were right at once.
 
 Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were at a moment tagged by hand, while 312 were played. `--quick` did as well there. In low sun, white shirts seen from their shaded side are sometimes put in the darker team; `show` warns when a team often has more than 11 people.
 

@@ -155,6 +155,14 @@ def test_a_download_that_breaks_off_is_tried_again(tmp_path, monkeypatch):
     monkeypatch.setattr("soccer_vision.video.WAIT_S", 0)
     assert download("https://example.org/x", tmp_path).name == "goal.x.mp4"
     assert tries == [False, True, True, True]
+    # the same command again, as after a stop: without the site when the file is there
+    (tmp_path / "goal.x.mp4").touch()
+    assert download("https://example.org/x", tmp_path) == tmp_path / "goal.x.mp4"
+    assert len(tries) == 4
+    download("https://example.org/y", tmp_path)
+    (tmp_path / "goal.x.mp4").unlink()
+    download("https://example.org/y", tmp_path)
+    assert len(tries) == 8
 
 
 def test_a_download_that_never_begins_is_not_tried_again(tmp_path, monkeypatch):

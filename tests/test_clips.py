@@ -1,0 +1,75 @@
+import json
+import shutil
+import sqlite3
+import subprocess
+
+import cv2
+import numpy as np
+import pytest
+from test_store import result  # noqa: F401
+
+from soccer_vision import cli
+
+
+def ffmpeg(*args):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)
+
+
+@pytest.fixture
+def filmed(result, tmp_path):  # noqa: F811
+    """The made-up match with a real video of 8 seconds, brighter in every frame, with sound."""
+    writer = cv2.VideoWriter(str(tmp_path / "silent.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 25, (320, 180))
+    for n in range(200):
+        writer.write(np.full((180, 320, 3), 20 + n, np.uint8))
+    writer.release()
+    ffmpeg("-i", tmp_path / "silent.mp4", "-f", "lavfi", "-i", "sine=d=8", "-c:v", "copy", tmp_path / "film.mp4")
+    with sqlite3.connect(result / "match.db") as db:
+        db.execute("UPDATE info SET value = ? WHERE key = 'video'", [json.dumps(str(tmp_path / "film.mp4"))])
+        db.execute("UPDATE info SET value = '[320, 180]' WHERE key = 'size'")
+    return result
+
+
+def light(path, frame):
+    cap = cv2.VideoCapture(str(path))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, frame)
+    return cap.read()[1].mean()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_each_event_becomes_a_clip_with_sound(filmed, tmp_path, capsys):
+    assert cli.main(["clips", str(filmed), "--before", "3", "--after", "1"]) == 0
+    first, second = capsys.readouterr().out.splitlines()
+    assert [p.name for p in sorted((filmed / "clips").iterdir())] == [first.split("/")[-1], second.split("/")[-1]]
+    assert "000m02.00s-pass-A" in first and "000m06.00s-shot-B" in second
+    # the pass comes after 2 seconds, so its clip starts with the video
+    for path, frames, at_event, frame in (first, 75, 50, 50), (second, 100, 75, 150):
+        cap = cv2.VideoCapture(path)
+        assert abs(cap.get(cv2.CAP_PROP_FRAME_COUNT) - frames) <= 1
+        assert abs(light(path, at_event) - light(tmp_path / "film.mp4", frame)) < 1.5
+        streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", path], capture_output=True, text=True).stdout
+        assert "audio" in streams
+
+
+def test_clips_say_what_is_wrong(result, capsys):  # noqa: F811
+    assert cli.main(["clips", str(result)]) == 1
+    assert "The video is no longer at match.mp4" in capsys.readouterr().err
+    assert cli.main(["clips", str(result), "--before", "-1"]) == 1
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_clip_is_right_when_the_sound_starts_first(filmed, tmp_path):
+    """The picture starts a second after the sound, and events are timed by the picture."""
+    late = tmp_path / "late.mkv"
+    ffmpeg("-itsoffset", 1, "-i", tmp_path / "silent.mp4", "-f", "lavfi", "-i", "sine=d=9", "-map", "0:v", "-map", "1:a", late)
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = ? WHERE key = 'video'", [json.dumps(str(late))])
+    assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "2", "--after", "1"]) == 0
+    clip = next((filmed / "clips").iterdir())
+    assert abs(light(clip, 50) - light(tmp_path / "silent.mp4", 150)) < 2
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_folder_that_looks_like_a_link(filmed, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["clips", str(filmed), "--type", "shot", "-o", "derby-2:1"]) == 0
+    assert len(list((tmp_path / "derby-2:1").iterdir())) == 1

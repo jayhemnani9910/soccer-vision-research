@@ -26,6 +26,7 @@ soccer-vision analyze match.mp4 -o out --start 600 --duration 60     # one minut
 soccer-vision analyze match.mp4 -o out --quick                  # faster, finds the ball less often
 soccer-vision show out                                          # the summary again
 soccer-vision events out --type shot --team A                   # list events
+soccer-vision clips out --type shot                             # cut every shot out as a short video
 soccer-vision export out                                        # CSV files
 ```
 
@@ -34,6 +35,10 @@ The folder then holds:
 - `annotated.mp4`: the video with players, ball, events and a small pitch map drawn on it.
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
+
+`clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept, but a video fetched from a link has none.
+
+Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so an event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.
 
 You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
 
@@ -81,7 +86,7 @@ What it does not do:
 
 - No names and no shirt numbers. A player number is one track, and a player who leaves the picture comes back with a new number.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
-- Close-ups and replays are not recognised as such. Events are left out when few people are in view.
+- Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, 60 shots were listed and one of them was a replay.
 - Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
 - Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
 - One video at a time: no playlists, no live streams.
@@ -92,7 +97,7 @@ What it does not do:
 1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. They are left out of close-ups, so the ball is often not marked there. A yellow ball is noticed at the start and handled.
 2. BoT-SORT follows people from frame to frame, starting again at each camera cut.
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
-4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place.
+4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place. Everyone's path on the pitch is smoothed over half a second, as a box that loses its feet for a moment would make a player jump.
 5. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
 6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 

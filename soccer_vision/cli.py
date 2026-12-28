@@ -1,4 +1,4 @@
-"""Command line: soccer-vision analyze, show, events, export."""
+"""Command line: soccer-vision analyze, show, events, clips, export."""
 
 import argparse
 import sqlite3
@@ -14,7 +14,7 @@ def clock(seconds: float) -> str:
 def _analyze(args) -> None:
     from .analyze import analyze
     from .draw import draw
-    from .store import ANNOTATED
+    from .store import ANNOTATED, CLIPS
 
     out = Path(args.out)
     match, path = analyze(args.source, out, args.start, args.duration, args.device, args.quick)
@@ -24,6 +24,8 @@ def _analyze(args) -> None:
     print()
     _show(argparse.Namespace(result=path))
     print(f"\nSaved in {out}")
+    if (out / CLIPS).is_dir():
+        print(f"{out / CLIPS} still holds clips of an earlier result")
 
 
 def _show(args) -> None:
@@ -52,10 +54,7 @@ def _count(db, table: str) -> int:
     return db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
 
-def _events(args) -> None:
-    from .store import open_result
-
-    db = open_result(args.result)
+def _find_events(db, args) -> list:
     query, values = "SELECT * FROM events WHERE score >= ?", [args.min_score]
     if args.type:
         query += f" AND event IN ({', '.join('?' * len(args.type))})"
@@ -66,18 +65,42 @@ def _events(args) -> None:
     found = db.execute(query + " ORDER BY time", values).fetchall()
     if not found:
         print("no such events", file=sys.stderr)
-    for e in found:
+    return found
+
+
+def _events(args) -> None:
+    from .store import open_result
+
+    for e in _find_events(open_result(args.result), args):
         who = f"{e['team'] or '-'}{e['player'] or ''}"
         where = "" if e["pitch_x"] is None else f"{e['pitch_x']:6.1f} {e['pitch_y']:6.1f} m"
         print(f"{clock(e['time'])}  {e['event']:<10} {who:<6} {e['score']:.2f}  {where}".rstrip())
 
 
+def _clips(args) -> None:
+    from .clips import cut_clips
+    from .store import CLIPS, open_result, read_info
+
+    if args.before < 0 or args.after <= 0:
+        raise ValueError("--before must be 0 or more seconds, --after more than 0")
+    db = open_result(args.result)
+    info = read_info(db)
+    # a full path: ffmpeg takes a name like "derby-2:1" for a web address
+    folder = (Path(args.out) if args.out else _folder(args.result) / CLIPS).resolve()
+    for path in cut_clips(Path(info["video"]), info["size"], _find_events(db, args), folder, args.before, args.after):
+        print(path, flush=True)
+
+
+def _folder(result: str) -> Path:
+    path = Path(result)
+    return path if path.is_dir() else path.parent
+
+
 def _export(args) -> None:
     from .store import export, open_result
 
-    result = Path(args.result)
-    folder = Path(args.out) if args.out else (result if result.is_dir() else result.parent) / "csv"
-    for path in export(open_result(result), folder):
+    folder = Path(args.out) if args.out else _folder(args.result) / "csv"
+    for path in export(open_result(args.result), folder):
         print(path)
 
 
@@ -101,12 +124,20 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("result", help="the results folder")
     p.set_defaults(run=_show)
 
-    p = commands.add_parser("events", help="list the events")
-    p.add_argument("result", help="the results folder")
-    p.add_argument("--type", action="append", choices=sorted(SHOWN), help="only this event; can be repeated")
-    p.add_argument("--team", choices=["A", "B"])
-    p.add_argument("--min-score", type=float, default=0, metavar="N", help="only events the model scored this high")
+    which = argparse.ArgumentParser(add_help=False)
+    which.add_argument("result", help="the results folder")
+    which.add_argument("--type", action="append", choices=sorted(SHOWN), help="only this event; can be repeated")
+    which.add_argument("--team", choices=["A", "B"])
+    which.add_argument("--min-score", type=float, default=0, metavar="N", help="only events the model scored this high")
+
+    p = commands.add_parser("events", parents=[which], help="list the events")
     p.set_defaults(run=_events)
+
+    p = commands.add_parser("clips", parents=[which], help="cut the events out of the video, one file each")
+    p.add_argument("--before", type=float, default=6, metavar="S", help="seconds before the event (default: 6)")
+    p.add_argument("--after", type=float, default=4, metavar="S", help="seconds after it (default: 4)")
+    p.add_argument("-o", "--out", help="folder for the clips (default: clips inside the results folder)")
+    p.set_defaults(run=_clips)
 
     p = commands.add_parser("export", help="write the tables as CSV files")
     p.add_argument("result", help="the results folder")

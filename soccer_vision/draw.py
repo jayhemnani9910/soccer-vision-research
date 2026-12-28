@@ -29,7 +29,7 @@ ENCODERS = (
 )
 
 
-def _encoder(width: int, height: int) -> list[str] | None:
+def encoder(width: int, height: int) -> list[str] | None:
     """The first encoder that really works here: some need special hardware, and that has a largest size."""
     if not shutil.which("ffmpeg"):
         return None
@@ -42,10 +42,10 @@ class Writer:
 
     def __init__(self, path: Path, width: int, height: int, fps: float):
         self.path, self.process, self.video = path, None, None
-        encoder = _encoder(width, height)
-        if encoder:
+        codec = encoder(width, height)
+        if codec:
             command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}"]
-            command += ["-r", f"{fps}", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *encoder]
+            command += ["-r", f"{fps}", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *codec]
             command += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE)
         else:

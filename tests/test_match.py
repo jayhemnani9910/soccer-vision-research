@@ -5,7 +5,7 @@ import pytest
 from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
 
 from soccer_vision.ground import Fit, fill_between, steady, to_pitch
-from soccer_vision.match import _kicker, assemble, crowded_share, frames_at_ball
+from soccer_vision.match import _kicker, _smooth, assemble, crowded_share, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, REFEREE, judge_shirts, split_by_shirt, team_colours
@@ -316,3 +316,51 @@ def test_in_highlights_the_other_half_does_not_decide_who_shot(clip):
     fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 700, 20)}
     match = assemble(clip, rows, [100], ball_at(-38, -12, range(700)), fits, [Hit(2.0, "shot", 0.9), Hit(20.0, "shot", 0.9)])
     assert [match.colours[e.team, 0] > 150 for e in match.events] == [True, False]  # white, then red
+    assert [e.goal_x for e in match.events] == [-52.5, -52.5]  # where they were shooting
+
+
+def test_a_box_that_loses_its_feet_does_not_make_the_player_jump(clip):
+    """Someone jogs at 4 m/s. In three frames the legs are hidden, in five there is no camera."""
+    clip = replace(clip, stop=100)
+    n = np.arange(100)
+    rows = people(person(0, 0, 0, RED, frames=n))
+    place = np.stack([n * 4 / 25, np.zeros(100)], 1)
+    place[50:53, 1] = 7
+    place[20:25] = np.nan
+    smooth = _smooth(rows, place, clip)
+    assert np.isnan(smooth[20:25]).all() and np.isfinite(np.delete(smooth, range(20, 25), 0)).all()
+    assert np.abs(smooth[:, 1][np.isfinite(smooth[:, 1])]).max() < 0.1
+    assert np.nanmax(np.abs(smooth[:, 0] - n * 4 / 25)) < 0.1  # also at the ends of the path
+
+
+def test_a_shot_right_after_the_break(clip):
+    """As long before as after with the other ends: the minutes around it say nothing, the shot itself does."""
+    clip = replace(clip, stop=400)
+    first, second = range(200), range(200, 400)
+    rows = people(
+        *(person(i, -46 + 2 * i, 5 * i - 15, RED, frames=first) for i in range(6)),
+        *(person(10 + i, -38 + 2 * i, 5 * i - 12, WHITE, frames=first) for i in range(6)),
+        *(person(20 + i, -46 + 2 * i, 5 * i - 15, WHITE, frames=second) for i in range(6)),
+        *(person(30 + i, -38 + 2 * i, 5 * i - 12, RED, frames=second) for i in range(6)),
+    )
+    fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 400, 20)}
+    # the ball is nearest to a defender when the shot is seen
+    match = assemble(clip, rows, [200], ball_at(-46, -15, range(400)), fits, [Hit(12.0, "shot", 0.9)])
+    assert [match.colours[e.team, 0] > 150 for e in match.events] == [False]  # red
+    assert match.events[0].goal_x == -52.5
+
+
+def test_a_penalty(clip):
+    """All stand in one line, those who attack a little closer to the goal, and the ball is at the one who shoots."""
+    clip = replace(clip, stop=1000)
+    play, line = range(800), range(800, 1000)
+    rows = people(
+        *(person(i, -46 + 2 * i, 5 * i - 15, RED, frames=play) for i in range(6)),
+        *(person(10 + i, -38 + 2 * i, 5 * i - 12, WHITE, frames=play) for i in range(6)),
+        *(person(20 + i, -34, 5 * i - 15, RED, frames=line) for i in range(6)),
+        *(person(30 + i, -36, 5 * i - 12, WHITE, frames=line) for i in range(6)),
+        person(40, -41, 0, WHITE, frames=line),
+    )
+    fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 1000, 20)}
+    event = assemble(clip, rows, [800], ball_at(-41, 0, range(1000)), fits, [Hit(36.0, "shot", 0.9)]).events[0]
+    assert event.player > 0 and event.goal_x == -52.5

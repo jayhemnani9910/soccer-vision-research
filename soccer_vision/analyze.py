@@ -58,13 +58,13 @@ def _follow(clip: Clip, detector, steps: "Steps"):
         first, balls, tracker, motion = saved
         print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}")
     for n, image, found in ahead(detect(clip, detector, motion, first)):
-        tracker.starts_shot(n, image)
         # the models look at a few frames at a time, and a run that goes on must make the same groups
         if (n - first) / clip.fps >= SAVE_EVERY_S and (n - clip.start) // clip.step % BATCH == 0:
             first = n
             motion = Motion()  # the other one is already further ahead
             motion(last)
             steps.save(PARTLY, (n, balls, tracker, motion))
+        tracker.starts_shot(n, image)
         last = image
         tracker.update(n, image, found)
         balls[n] = found.seen
@@ -148,7 +148,7 @@ def analyze(
     people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
     moves = {n: seen.motion for n, seen in balls.items()}
-    balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width))
+    balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width, clip.rate))
     fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_REST)))
     try:
         hits = steps.run("events", lambda: Spotter(device, QUICK_HOP if quick else HOP, frames >= LONG_REST)(clip))

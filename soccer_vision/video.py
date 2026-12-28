@@ -107,25 +107,27 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
     stop = total if duration_s is None else min(total, start + round(duration_s * fps))
     if start >= stop:
         raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
-    if _drifts(path, fps, total, start, stop):
-        raise ValueError(f"The frame rate of {path} changes along the way. {REPAIR}")
+    _check_times(path, fps, total, start, stop)
     height, width = first.shape[:2]
     return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / rate)))
 
 
-def _drifts(path: str | Path, fps: float, total: int, start: int, stop: int) -> bool:
-    """Whether the frames get away from an even clock. `frames` sees that too, but maybe an hour into a match."""
+def _check_times(path: str | Path, fps: float, total: int, start: int, stop: int) -> None:
+    """Refuse a video that `frames` would refuse too, but maybe only an hour into a match."""
     if not shutil.which("ffprobe"):
-        return False
+        return
     command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"]
     shown = subprocess.run([*command, str(Path(path).resolve())], capture_output=True, text=True).stdout
     times = [line.rstrip(",") for line in shown.split()]
-    # some files have a packet for each half of a frame, or no times: then it is left to `frames`
-    if abs(len(times) - total) > max(5, 0.01 * total) or "N/A" in times:
-        return False
+    # some files have no times, or a packet for each half of a frame: then it is left to `frames`
+    if not times or "N/A" in times or len(times) > total + max(5, 0.01 * total):
+        return
+    if (stop - len(times)) / fps > END_SLACK_S:
+        raise ValueError(f"{path} cannot be read past {len(times) / fps:.1f} s. {REPAIR}")
     times = np.sort(np.array(times, float))[start:stop]
     ahead_s = times - np.arange(len(times)) / fps
-    return bool(len(times)) and np.abs(ahead_s - ahead_s[0]).max() > CLOCK_SLACK_S
+    if len(times) and np.abs(ahead_s - ahead_s[0]).max() > CLOCK_SLACK_S:
+        raise ValueError(f"The frame rate of {path} changes along the way. {REPAIR}")
 
 
 def ahead(items: Iterator, size: int = 8) -> Iterator:
@@ -188,15 +190,16 @@ def download(url: str, folder: Path) -> Path:
     """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
     import yt_dlp
 
-    # separate video streams go above 720p; ffmpeg joins them with the sound, which only `clips` uses
-    video = "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]"
+    # separate video streams go above 720p; ffmpeg joins them with the sound, which only `clips` uses. Only as mp4:
+    # other files do not say how long the picture is when the sound is longer
+    video = "bestvideo[height<=1080][vcodec^=avc1]"
     if shutil.which("ffmpeg"):
-        video = f"({video})+(bestaudio[ext=m4a]/bestaudio)/{video}"
+        video = f"{video}+bestaudio[ext=m4a]/{video}"
     began = []
     options = {
         "progress_hooks": [lambda _: began.append(True)],
         "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
-        "format": f"{video}/best[height<=1080]/best",
+        "format": f"{video}/bestvideo[height<=1080]/best[height<=1080]/best",
         "http_chunk_size": 10 << 20,  # YouTube refuses the rest of some videos when asked for all at once
         "noplaylist": True,
         "restrictfilenames": True,

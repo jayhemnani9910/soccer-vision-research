@@ -65,6 +65,7 @@ def test_a_spot_in_the_scoreboard_is_not_the_ball():
 
 
 def test_a_ball_that_the_camera_follows_stays():
+    """In a real match the filter for scoreboards took out the ball in the middle of the pitch."""
     pan = np.array([[1, 0, 4.0], [0, 1, 0], [0, 0, 1]])
-    balls = {n: look([900 if 100 < n < 160 else 100 + 2 * n, 600, 0.3, 0, 0], motion=pan) for n in range(600)}
+    balls = {n: look([900 + 10 * np.sin(n), 600, 0.3, 0, 0], motion=pan) for n in range(600)}
     assert all(len(found) == 1 for found in weigh(balls, [], 1920, 25).values())

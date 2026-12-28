@@ -85,3 +85,16 @@ def test_a_clip_from_a_tv_recording(filmed, tmp_path):
     assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "0.5", "--after", "1"]) == 0
     clip = next((filmed / "clips").iterdir())
     assert abs(light(clip, 12) - light(tmp_path / "silent.mp4", 150)) < 3
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_clip_without_a_picture_is_an_error(filmed, tmp_path, capsys):
+    recording = tmp_path / "recording.ts"
+    source = ["-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=40", "-f", "lavfi", "-i", "sine=d=40"]
+    ffmpeg(*source, "-c:v", "libx264", "-g", 2000, "-sc_threshold", 0, "-c:a", "aac", recording)
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = ? WHERE key = 'video'", [json.dumps(str(recording))])
+        db.execute("UPDATE events SET time = 30 WHERE event = 'shot'")
+    assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "0.5", "--after", "1"]) == 1
+    assert "could not write" in capsys.readouterr().err
+    assert not list((filmed / "clips").iterdir())

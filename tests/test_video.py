@@ -188,3 +188,14 @@ def test_a_changing_frame_rate_is_noticed_at_once(video, tmp_path, monkeypatch):
     clip = open_clip(uneven)  # without ffprobe, only once it gets there
     with pytest.raises(ValueError, match="frame rate"):
         list(clip.frames())
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_sound_longer_than_the_picture_is_noticed_at_once(video, tmp_path):
+    """An mkv says how long the longest part is. Reading failed at the end, with all the work done."""
+    longer = tmp_path / "longer.mkv"
+    command = ["ffmpeg", "-v", "error", "-i", video, "-f", "lavfi", "-i", "sine=d=8", "-c:v", "copy", longer]
+    subprocess.run(command, check=True)
+    with pytest.raises(ValueError, match="cannot be read past 3.0 s"):
+        open_clip(longer)
+    assert open_clip(longer, 0, 2).stop == 50

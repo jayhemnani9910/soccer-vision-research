@@ -13,7 +13,8 @@ RATE = 25  # frames per second of the clips below; speeds are in pixels per fram
 FASTEST = 45.0  # the camera's own movement taken out
 BLOCK = 32  # frames at a time
 
-# A scoreboard or logo can have a spot that looks like a ball. It stays where it is on the screen while the camera moves
+# A scoreboard or logo can have a spot that looks like a ball. It stays where it is on the screen while the camera moves,
+# above everyone's head. Lower down, a camera that follows the ball keeps the real one in one place
 SPOT_PX = 8.0  # one model draws a heatmap, and its places shake by 5
 PANNED_PX = 20.0  # what the camera moved the ground by, half a second away
 SPOT_SEEN = 0.25  # in this share of the frames up to half a second away; letters are only seen now and then
@@ -78,7 +79,7 @@ def _without_graphics(seen: list[Seen], shot: np.ndarray, scale: float, rate: fl
         for m in before:
             ground = seen[m + 1].motion @ ground
         old = np.column_stack([one, np.ones(len(one))]) @ np.linalg.inv(ground).T
-        panned = np.hypot(*(old[:, :2] / old[:, 2:] - one).T) >= PANNED_PX * scale
+        panned = _above_all(seen[a]) & (np.hypot(*(old[:, :2] / old[:, 2:] - one).T) >= PANNED_PX * scale)
         if not panned.any():
             continue
         others = [seen[m].ball[:, :2] for m in (*before, *range(a + 1, a + half + 1))]
@@ -109,8 +110,12 @@ def _without_graphics(seen: list[Seen], shot: np.ndarray, scale: float, rate: fl
     clean = []
     for one in seen:
         away = np.abs(one.ball[:, None, :2] - spots).max(2).min(1) >= 2 * SPOT_PX * scale
-        clean.append(Seen(one.ball[away], one.people, one.motion))
+        clean.append(Seen(one.ball[away | ~_above_all(one)], one.people, one.motion))
     return clean
+
+
+def _above_all(one: Seen) -> np.ndarray:
+    return one.ball[:, 1] < (one.people[:, 1].min() if len(one.people) else -np.inf)
 
 
 def _clues(seen: list[Seen], shot: np.ndarray, scale: float, apart: float) -> list[np.ndarray]:

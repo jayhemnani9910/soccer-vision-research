@@ -5,6 +5,8 @@ import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
+import cv2
+
 from .draw import encoder
 
 RUN_UP_S = 12  # in some files, as from a TV recorder, ffmpeg can only start at the next full picture after a time
@@ -30,11 +32,12 @@ def cut_clips(video: Path, size: tuple[int, int], events: list, folder: Path, be
         start = max(0, e["time"] - before)
         part = path.with_name("part." + path.name)
         jump = max(0, start + late - RUN_UP_S)
-        command = ["ffmpeg", "-v", "error", "-abort_on", "empty_output", "-y", "-ss", f"{jump:.3f}", "-i", str(video)]
+        command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{jump:.3f}", "-i", str(video)]
         command += ["-ss", f"{start + late - jump:.3f}", "-t", f"{e['time'] + after - start:.3f}"]
         command += ["-map", "0:v:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *codec, "-pix_fmt", "yuv420p"]
         command += ["-c:a", "aac", "-movflags", "+faststart", str(part)]
-        if subprocess.run(command, stdin=subprocess.DEVNULL).returncode:
+        # without a full picture to start from, ffmpeg writes a clip of nothing but sound and is content
+        if subprocess.run(command, stdin=subprocess.DEVNULL).returncode or not cv2.VideoCapture(str(part)).grab():
             part.unlink(missing_ok=True)
             raise RuntimeError(f"ffmpeg could not write {path}")
         yield part.replace(path)

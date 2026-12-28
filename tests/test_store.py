@@ -44,6 +44,8 @@ def test_show_and_events(result, capsys):
     assert "1 pass" in out
     assert "a note" in out
     assert "at the ball in 200 of 200 frames (100%)" in out
+    assert ["Events", "1", "shot", "A", "0", "B", "1"] in [line.split() for line in out.splitlines()]
+    assert ["1", "pass", "A", "1", "B", "0"] in [line.split() for line in out.splitlines()]
     assert cli.main(["events", str(result), "--type", "shot"]) == 0
     assert capsys.readouterr().out.startswith("00:06.0  shot")
     # the shot is in front of the goal of A, so it is one of B

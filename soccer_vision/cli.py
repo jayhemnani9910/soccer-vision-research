@@ -15,7 +15,9 @@ def _analyze(args) -> None:
     from .analyze import analyze
     from .draw import draw
     from .store import ANNOTATED, CLIPS, alone
+    from .video import check_source
 
+    check_source(args.source)
     out = Path(args.out)
     with alone(out):
         match, path = analyze(args.source, out, args.start, args.duration, args.device, args.quick)

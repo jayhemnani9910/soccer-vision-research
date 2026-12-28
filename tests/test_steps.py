@@ -8,6 +8,7 @@ import pytest
 
 from soccer_vision import analyze, weights
 from soccer_vision.analyze import Steps
+from soccer_vision.cli import main
 from soccer_vision.detect import FrameBoxes
 from soccer_vision.draw import draw
 from soccer_vision.pick import Seen
@@ -170,3 +171,19 @@ def test_quick_and_normal_do_not_share_a_step(video, tmp_path):
     clip = open_clip(video)
     assert Steps(tmp_path / "s", clip, quick=True).run("events", lambda: "quick") == "quick"
     assert Steps(tmp_path / "s", clip).run("events", lambda: "normal") == "normal"
+
+
+def test_a_mistyped_name_leaves_no_folder(tmp_path, capsys):
+    assert main(["analyze", str(tmp_path / "typo.mp4"), "-o", str(tmp_path / "out")]) == 1
+    assert "No such file" in capsys.readouterr().err and not (tmp_path / "out").exists()
+
+
+def test_a_drive_that_cannot_lock(tmp_path, monkeypatch):
+    fcntl = pytest.importorskip("fcntl")
+
+    def refuse(*_):
+        raise OSError(37, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    with alone(tmp_path / "out"):
+        pass

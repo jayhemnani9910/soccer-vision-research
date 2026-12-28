@@ -129,6 +129,8 @@ def alone(folder: Path) -> Iterator[None]:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError(f"Another run is writing into {folder}: wait for it, or use another folder") from None
+        except OSError:
+            pass  # some network drives cannot lock
         yield
     finally:
         os.close(held)

@@ -340,16 +340,20 @@ class Ends:
             return {}
         seen = []
         for t, rows in rows_by(people.track).items():
-            x, shirt = place[rows, 0], people.shirt[rows]
-            if role[t] != GOALKEEPER or np.isnan(x).all():
+            if role[t] != GOALKEEPER:
                 continue
+            shirt = people.shirt[rows]
             shirt = np.nanmedian(shirt, axis=0) if np.isfinite(shirt).any() else np.full(3, np.nan)
             # one like a team's says nothing, and may be a player who was close to the goal
             if np.linalg.norm(shirt - colours, axis=1).min() > SAME_KEEPER:
-                shot = bisect.bisect_right(self.cuts, people.frame[rows[0]])
-                at_left = np.nanmedian(x) < 0
-                vote = self._vote(*self._bounds(shot))
-                seen.append((shot, at_left, vote if vote < 0 or at_left else 1 - vote, len(rows), *shirt))
+                shots = np.searchsorted(self.cuts, people.frame[rows], side="right")
+                for shot in np.unique(shots):
+                    x = place[rows[shots == shot], 0]
+                    if np.isnan(x).all():
+                        continue
+                    at_left = np.nanmedian(x) < 0
+                    vote = self._vote(*self._bounds(shot))
+                    seen.append((shot, at_left, vote if vote < 0 or at_left else 1 - vote, len(x), *shirt))
         seen = np.array(seen, float).reshape(-1, 7)
         if len(np.unique(seen[:, 4:], axis=0)) < 2:
             return {}

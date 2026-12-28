@@ -173,10 +173,11 @@ def ahead(items: Iterator, size: int = 8) -> Iterator:
 
 def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:
     """Pass frames on, and say now and then how far along they are. Items start with the frame number."""
-    began = last = time.monotonic()
     first = None  # not the start of the clip when an earlier run did a part of it
     for item in frames:
-        first = item[0] if first is None else first
+        if first is None:
+            first, began = item[0], time.monotonic()  # that earlier part may have to be read again first
+            last = began
         yield item
         now = time.monotonic()
         if now - last >= every_s:
@@ -184,6 +185,11 @@ def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator
             at = item[0] + clip.step
             left = (now - began) * max(clip.stop - at, 0) / (at - first)
             print(f"  {(at - clip.start) / (clip.stop - clip.start):.0%}, about {left / 60:.0f} min left", flush=True)
+
+
+def check_source(source: str) -> None:
+    if not is_link(source) and not Path(source).is_file():
+        raise ValueError(f"No such file: {source}")
 
 
 def is_link(source: str) -> bool:

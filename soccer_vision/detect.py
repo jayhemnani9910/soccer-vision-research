@@ -77,11 +77,15 @@ class Detector:
 
 
 def _once(boxes: np.ndarray) -> np.ndarray:
-    """False for a box that lies on an earlier one, which is the surer of the two."""
+    """False for a box that lies on an earlier one that is kept, which is the surer of the two."""
     corner = np.minimum(boxes[:, None, 2:], boxes[None, :, 2:]) - np.maximum(boxes[:, None, :2], boxes[None, :, :2])
     shared = corner.clip(0).prod(axis=2)
     size = (boxes[:, 2:] - boxes[:, :2]).prod(axis=1)
-    return ~np.tril(shared > ONE_PERSON * (size[:, None] + size - shared), -1).any(axis=1)
+    same = shared > ONE_PERSON * (size[:, None] + size - shared)
+    kept = np.ones(len(boxes), bool)
+    for i in range(len(boxes)):
+        kept[i] = not (same[i, :i] & kept[:i]).any()
+    return kept
 
 
 def yellow_to_white(image: np.ndarray) -> np.ndarray:

@@ -86,3 +86,6 @@ def test_one_person_seen_as_player_and_as_referee_is_one_box():
     assert found.roles.tolist() == [2, 0] and np.allclose(found.scores, [0.8, 0.5])
     assert len(found.ball) == 1
     assert len(detector._split(np.zeros((0, 6))).boxes) == 0
+    # a box that is left out does not take another one with it
+    chain = [[x, 0, x + 100, 100, score, 1] for x, score in ((0, 0.9), (7, 0.8), (14, 0.7))]
+    assert np.allclose(detector._split(np.array(chain, float)).scores, [0.9, 0.7])

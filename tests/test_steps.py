@@ -198,9 +198,10 @@ def test_files_that_are_not_ours_are_left_alone(video, tmp_path, no_models, caps
     assert not file.exists()
 
 
-def test_a_database_of_another_program_is_left_alone(video, tmp_path, no_models, capsys):
+@pytest.mark.parametrize("table", ["CREATE TABLE roster (name)", "CREATE TABLE info AS SELECT 'size' AS key, 3 AS value"])
+def test_a_database_of_another_program_is_left_alone(video, tmp_path, no_models, capsys, table):
     with sqlite3.connect(tmp_path / "match.db") as db:
-        db.execute("CREATE TABLE roster (name)")
+        db.execute(table)
     (tmp_path / "annotated.mp4").write_text("mine")
     before = (tmp_path / "match.db").read_bytes()
     assert main(["analyze", str(video), "-o", str(tmp_path), "--no-video", "--device", "cpu"]) == 1

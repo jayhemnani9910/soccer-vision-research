@@ -97,20 +97,23 @@ def _clips(args) -> None:
     import cv2
 
     from .clips import cut_clips
-    from .store import CLIPS, alone
+    from .store import CLIPS, alone, open_result
 
     if args.before < 0 or args.after <= 0:
         raise ValueError("--before must be 0 or more seconds, --after more than 0")
-    _video_of(args)[0].close()  # says so when something is missing, before a folder is made
+    open_result(args.result).close()  # says so when there is none
     result = _folder(args.result).resolve()
     # a full path: ffmpeg takes a name like "derby-2:1" for a web address
     folder = Path(args.out).resolve() if args.out else result / CLIPS
     with contextlib.ExitStack() as held:
-        # other clips would use the same names for unfinished files, and a new analysis replaces annotated.mp4
-        for each in {folder, result} if args.drawn else {folder}:
-            held.enter_context(alone(each))
-        db, video, skipped, mark = _video_of(args)
+        if args.drawn:  # a new analysis replaces annotated.mp4
+            held.enter_context(alone(result))
+        db, video, skipped, mark = _video_of(args)  # says so when it is missing, before a folder is made
         opened = cv2.VideoCapture(str(video))
+        if not opened.isOpened():
+            raise ValueError(f"Cannot open {video} as a video")
+        if not (args.drawn and folder == result):  # other clips would use the same names for unfinished files
+            held.enter_context(alone(folder))
         size = int(opened.get(cv2.CAP_PROP_FRAME_WIDTH)), int(opened.get(cv2.CAP_PROP_FRAME_HEIGHT))
         for path in cut_clips(video, size, _find_events(db, args), folder, args.before, args.after, skipped, mark):
             print(path, flush=True)

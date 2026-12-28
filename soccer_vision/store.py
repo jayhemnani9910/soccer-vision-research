@@ -146,7 +146,7 @@ def is_result(file: Path) -> bool:
             return "frames_with_ball" in read_info(db)
         finally:
             db.close()
-    except (sqlite3.Error, ValueError):
+    except (sqlite3.Error, ValueError, TypeError):
         return False
 
 

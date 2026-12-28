@@ -172,6 +172,22 @@ def test_the_encoder_is_tried_at_the_size_of_the_video(filmed, monkeypatch):
     assert tried == [(320, 180)]
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg") or fcntl is None, reason="needs ffmpeg and locks")
+def test_no_drawn_clips_while_a_new_result_is_drawn(filmed, capsys):
+    """annotated.mp4 is gone at that time, and it is not because of --no-video."""
+    with alone(filmed):
+        assert cli.main(["clips", str(filmed), "--drawn"]) == 1
+    assert "Another run" in capsys.readouterr().err
+    assert not (filmed / "clips").exists()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_clips_of_something_that_is_no_video(filmed, capsys):
+    (filmed / "annotated.mp4").write_text("no video")
+    assert cli.main(["clips", str(filmed), "--drawn"]) == 1
+    assert "as a video" in capsys.readouterr().err
+
+
 def test_clips_that_cannot_be_cut_leave_no_folder(result):  # noqa: F811
     assert cli.main(["clips", str(result)]) == 1
     assert not (result / "clips").exists()

@@ -44,7 +44,7 @@ Measured on a laptop with an RTX 3070 (8 GB):
 | 4 minutes of video | 6 min 10 s | 3 min 39 s |
 | A whole match, 100 minutes | 2 h 39 min | 1 h 14 min, with the download |
 
-The match is Portugal v Spain 2018, from FIFA's YouTube channel. It used at most 3.6 GB of memory and 6 GB of disk, nearly all of it for the annotated video. A long run is saved every five minutes of video: one was stopped by force on the way and went on where it was.
+The match is Portugal v Spain 2018, from FIFA's YouTube channel. It used at most 3.6 GB of memory and 6 GB of disk, nearly all of it for the annotated video. The slowest step, finding people and ball, is saved every five minutes of video, the others when they are done: a run stopped by force on the way went on where it was.
 
 ## What to expect
 
@@ -94,7 +94,7 @@ What it does not do:
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
 4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place.
 5. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
-6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball just before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
+6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 
 ## Older experiment
 

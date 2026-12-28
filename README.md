@@ -86,7 +86,7 @@ What it does not do:
 
 - No names and no shirt numbers. A player number is one track, and a player who leaves the picture comes back with a new number.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
-- Close-ups and replays are not recognised as such. Events are left out when few people are in view.
+- Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, 60 shots were listed and one of them was a replay.
 - Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
 - Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
 - One video at a time: no playlists, no live streams.

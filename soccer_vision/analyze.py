@@ -107,6 +107,9 @@ class Steps:
         print(f"{name} ...", flush=True)
         began = time.monotonic()
         result = work()
+        if name == "people and ball":  # found afresh, they are not always the very same
+            for made_from_it in ("which one is the ball", "shirt numbers"):
+                (self.folder / f"{made_from_it}.pkl").unlink(missing_ok=True)
         self.save(name, result)
         print(f"{name}: {time.monotonic() - began:.0f} s", flush=True)
         if torch.cuda.is_available():

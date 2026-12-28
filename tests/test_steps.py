@@ -30,6 +30,19 @@ def test_finished_step_is_not_run_again(video, tmp_path, monkeypatch):
     assert Steps(tmp_path / "s", open_clip(video, 1)).run("pitch", work) == 3
 
 
+def test_what_was_made_from_other_people_is_not_used_again(video, tmp_path):
+    """A finished run, then one with other settings that is stopped early, then the first again: it finds people afresh, and
+    not always the very same boxes."""
+    normal, quick = (Steps(tmp_path, open_clip(video), quick=q) for q in (False, True))
+    for name in ("people and ball", "which one is the ball", "pitch", "shirt numbers", "events"):
+        normal.run(name, lambda: "first")
+    quick.run("people and ball", lambda: "quick")
+    for name in ("people and ball", "which one is the ball", "shirt numbers"):
+        assert normal.run(name, lambda: "second") == "second"
+    for name in ("pitch", "events"):  # these only look at the video
+        assert normal.run(name, lambda: "second") == "first"
+
+
 def test_result_of_fewer_models_is_not_kept_for_all(video, tmp_path):
     clip = open_clip(video)
     assert Steps(tmp_path / "s", clip, ("small-ball",)).run("pitch", lambda: "less") == "less"

@@ -12,6 +12,7 @@ from soccer_vision.detect import FrameBoxes
 from soccer_vision.draw import draw
 from soccer_vision.pick import Seen
 from soccer_vision.store import open_result, read_info
+from soccer_vision.track import Tracker
 from soccer_vision.video import open_clip
 
 
@@ -57,6 +58,18 @@ def test_model_file_must_match_its_hash(monkeypatch, tmp_path):
     assert weights.fetch("x") == tmp_path / "x.pt"
 
 
+class Watched(Tracker):
+    """Remembers the frames that were checked for a cut."""
+
+    def starts_shot(self, n, image):
+        self.shown = [*getattr(self, "shown", []), n]
+        return super().starts_shot(n, image)
+
+    def people(self):
+        Watched.last = self.shown
+        return super().people()
+
+
 def test_a_long_video_goes_on_where_it_was_saved(tmp_path, monkeypatch):
     """Stopped in the middle of a shot while the camera swings: the next run ends with the same result."""
     dots = np.random.default_rng(0).integers(0, 255, (45, 160, 3), np.uint8).repeat(8, 0).repeat(8, 1)
@@ -78,6 +91,7 @@ def test_a_long_video_goes_on_where_it_was_saved(tmp_path, monkeypatch):
         groups.clear()
         return analyze._follow(clip, lambda images, moves: detector(images, moves, stop), Steps(tmp_path / folder, clip))
 
+    monkeypatch.setattr(analyze, "Tracker", Watched)
     monkeypatch.setattr(analyze, "SAVE_EVERY_S", 0.8)
     monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
     whole = start("a")
@@ -86,6 +100,7 @@ def test_a_long_video_goes_on_where_it_was_saved(tmp_path, monkeypatch):
     again = start("b")
     assert sum(groups) == 75 - 42  # saved at 21 and 42: after 0.8 s, and only between groups of three
     assert again[1] == whole[1] == []
+    assert Watched.last == list(range(75))  # none twice
     assert again[2].keys() == whole[2].keys()
     for n in whole[2]:
         assert np.array_equal(again[2][n].motion, whole[2][n].motion)

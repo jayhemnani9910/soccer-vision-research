@@ -17,3 +17,10 @@ from soccer_vision.draw import team_colours
 def test_the_two_teams_never_look_alike(shirts):
     a, b = (np.array(c, float) for c in team_colours(SimpleNamespace(colours=np.array(shirts, float))))
     assert np.abs(a - b).max() > 60
+
+
+def test_white_under_warm_lamps_is_white():
+    """A cream Leipzig shirt was drawn in the yellow of the referees."""
+    white, yellow = team_colours(SimpleNamespace(colours=np.array([[219.0, 131, 143], [210, 125, 190]])))
+    assert min(white) > 180
+    assert yellow[0] < 100 < yellow[1]

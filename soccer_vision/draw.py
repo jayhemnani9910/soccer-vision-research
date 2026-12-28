@@ -20,6 +20,7 @@ GREY, WHITE, YELLOW, BLACK = (150, 150, 150), (255, 255, 255), (0, 230, 255), (0
 EVENT_S = 1.5  # how long an event stays on screen
 HAS_COLOUR, STRONG = 8, 60  # Lab: a shirt with less is white, grey or black; one with more is drawn at least this strong
 TOO_ALIKE = 40  # Lab: two shades of one colour are drawn as a light and a dark one
+WARM_LIGHT = 25  # Lab: a white shirt under lamps looks this yellow at most, and yellow rings are for referees
 MAP_SCALE = 3  # pixels per metre on the small pitch
 
 
@@ -75,7 +76,8 @@ def team_colours(match: Match) -> list[tuple[int, int, int]]:
     # shirts on video are dull, and two dull colours look the same on a thin ring
     hue = match.colours[:, 1:] - 128
     strength = np.linalg.norm(hue, axis=1, keepdims=True)
-    coloured = strength > HAS_COLOUR
+    warm = hue[:, 1:] > np.abs(hue[:, :1])
+    coloured = strength > np.where(warm, WARM_LIGHT, HAS_COLOUR)
     hue = np.where(coloured, hue * np.maximum(1, STRONG / np.maximum(strength, 1)), hue)
     light = np.where(coloured, np.maximum(match.colours[:, :1], 140), match.colours[:, :1])
     if np.linalg.norm(np.hstack([light, hue])[0] - np.hstack([light, hue])[1]) < TOO_ALIKE:

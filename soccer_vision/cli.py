@@ -94,25 +94,45 @@ def _events(args) -> None:
 
 
 def _clips(args) -> None:
+    import cv2
+
     from .clips import cut_clips
-    from .store import ANNOTATED, CLIPS, open_result, read_info
+    from .store import CLIPS, alone
 
     if args.before < 0 or args.after <= 0:
         raise ValueError("--before must be 0 or more seconds, --after more than 0")
+    _video_of(args)[0].close()  # says so when something is missing, before a folder is made
+    result = _folder(args.result).resolve()
+    # a full path: ffmpeg takes a name like "derby-2:1" for a web address
+    folder = Path(args.out).resolve() if args.out else result / CLIPS
+    with contextlib.ExitStack() as held:
+        # other clips would use the same names for unfinished files, and a new analysis replaces annotated.mp4
+        for each in {folder, result} if args.drawn else {folder}:
+            held.enter_context(alone(each))
+        db, video, skipped, mark = _video_of(args)
+        opened = cv2.VideoCapture(str(video))
+        size = int(opened.get(cv2.CAP_PROP_FRAME_WIDTH)), int(opened.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        for path in cut_clips(video, size, _find_events(db, args), folder, args.before, args.after, skipped, mark):
+            print(path, flush=True)
+
+
+def _video_of(args) -> tuple[sqlite3.Connection, Path, float, str]:
+    """The result, the video to cut, how many seconds are missing at its start, and a mark for the names of the clips."""
+    from .store import ANNOTATED, open_result, read_info
+
     db = open_result(args.result)
     info = read_info(db)
-    # a full path: ffmpeg takes a name like "derby-2:1" for a web address
-    folder = (Path(args.out) if args.out else _folder(args.result) / CLIPS).resolve()
-    video = Path(args.video).resolve() if args.video else Path(info["video"])
-    skipped, mark = 0, ""
     if args.drawn:
-        video, skipped, mark = (_folder(args.result) / ANNOTATED).resolve(), info["from_s"], "drawn"
+        video = (_folder(args.result) / ANNOTATED).resolve()
         if not video.is_file():
             raise ValueError(f"There is no {ANNOTATED} in the results folder: run analyze again without --no-video")
-    elif video.is_file() and info.get("bytes") not in (None, video.stat().st_size):
+        return db, video, info["from_s"], "drawn"
+    video = Path(args.video).resolve() if args.video else Path(info["video"])
+    if not video.is_file():
+        raise ValueError(f"The video is no longer at {video}: say where it is with --video")
+    if info.get("bytes") not in (None, video.stat().st_size):
         raise ValueError(f"{video} is not the video that was analysed: its size is different")
-    for path in cut_clips(video, info["size"], _find_events(db, args), folder, args.before, args.after, skipped, mark):
-        print(path, flush=True)
+    return db, video, 0, ""
 
 
 def _folder(result: str) -> Path:

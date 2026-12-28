@@ -22,8 +22,6 @@ def cut_clips(
     """`events` are rows of the events table. The clips have the sound of the video, if it has any.
 
     `skipped` is how many seconds of the analysed video are missing at the start of `video`, `mark` ends the file names."""
-    if not video.is_file():
-        raise ValueError(f"The video is no longer at {video}: say where it is with --video")
     codec = encoder(*size)
     if not codec:
         raise ValueError("Cutting clips needs ffmpeg: install it first")

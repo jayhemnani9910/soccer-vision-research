@@ -2,6 +2,7 @@
 
 import math
 import queue
+import shutil
 import threading
 import time
 from collections.abc import Iterator
@@ -169,12 +170,15 @@ def download(url: str, folder: Path) -> Path:
     """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
     import yt_dlp
 
+    # separate video streams go above 720p; ffmpeg joins them with the sound, which only `clips` uses
+    video = "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]"
+    if shutil.which("ffmpeg"):
+        video = f"({video})+(bestaudio[ext=m4a]/bestaudio)/{video}"
     began = []
     options = {
         "progress_hooks": [lambda _: began.append(True)],
         "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
-        # no sound is needed, and separate video streams go above 720p without merging
-        "format": "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]/best[height<=1080]/best",
+        "format": f"{video}/best[height<=1080]/best",
         "http_chunk_size": 10 << 20,  # YouTube refuses the rest of some videos when asked for all at once
         "noplaylist": True,
         "restrictfilenames": True,

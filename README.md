@@ -38,7 +38,7 @@ The folder then holds:
 
 YouTube changes often. If a link stops working, update yt-dlp (`pip install -U yt-dlp`), and install [Deno](https://deno.com), which yt-dlp wants for YouTube.
 
-`clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept, but a video fetched from a link has none.
+`clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept. A video fetched from a link has sound if ffmpeg was there when it was fetched.
 
 Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so an event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.
 

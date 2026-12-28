@@ -396,3 +396,14 @@ def test_the_goalkeepers_shirt_settles_who_attacks(clip):
         match = assemble(clip, used, [200, 800], {}, fits, [Hit(36.0, "shot", 0.9)])
         by_white.append(match.colours[match.events[0].team, 0] > 150)
     assert by_white == [True, False]  # white shoots at the keeper of red; without the keeper nobody can tell
+
+
+def test_a_referee_who_comes_near_the_goal_does_not_replace_the_goalkeeper(clip, fits):
+    """Seen in real clips: the keeper's shirt is a bit like that of a team, the referee's is like nobody's."""
+    red = [person(i, -40 + 3 * i, 5 * i - 15, RED) for i in range(6)]
+    white = [person(10 + i, -25 + 3 * i, 5 * i - 12, WHITE) for i in range(6)]
+    keeper = person(20, -50, 0, [200.0, 128, 128])
+    match = assemble(clip, people(*red, *white, keeper, person(30, -36, 4, BLACK, frames=range(60))), [], {}, fits, [])
+    at_goal = match.people.track[np.abs(match.place[:, 0] + 50) < 1][0]
+    assert (match.role[at_goal], match.team[at_goal]) == (GOALKEEPER, 0)
+    assert (match.role == GOALKEEPER).sum() == 1

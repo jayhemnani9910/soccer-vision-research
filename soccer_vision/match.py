@@ -28,6 +28,7 @@ NO_KEEPER = 45.0  # further out than any goalkeeper; a coach in a black suit loo
 CLOSEST = 0.5  # a goalkeeper is the person closest to the goal at least this share of the time,
 CLOSEST_ALIKE = 0.8  # or this share, for this many seconds, when the shirt looks like a team's
 ALIKE_S = 2.0
+EVER_CLOSEST = 0.1  # in 16 labelled clips goalkeepers were closest 0.2 of the time and more, referees never
 SAME_SHIRT = 8.0  # Lab distance between two looks at one shirt; 3 was measured
 KEEPERS_APART = 40.0  # Lab distance between the shirts of the two goalkeepers
 SAME_KEEPER = 25.0  # closer than this to one of them; then 98% and more were right in two whole matches
@@ -180,12 +181,13 @@ def _odd_roles(people, place, role, odd, rate):
         # the detector knows referees well, so it takes more to overrule that
         sure = share >= CLOSEST and (lasting or role[t] != REFEREE) if odd[t] else share >= CLOSEST_ALIKE and lasting
         if sure or (near and odd[t] and role[t] == PLAYER):
-            keepers.append((odd[t], closest[rows].sum(), t, rows))
+            keepers.append((odd[t] and share > EVER_CLOSEST, closest[rows].sum(), t, rows))
         elif odd[t] and role[t] == PLAYER:
             role[t] = REFEREE
             if away <= NO_KEEPER:
                 strays.append((t, rows))
-    # one goalkeeper at each end: first by a shirt of their own, then by who is closest to the goal most of the time
+    # one goalkeeper at each end: first by a shirt of their own, then by who is closest to the goal
+    # most of the time. A referee has such a shirt too, but is never the closest
     taken, shirts = {-1: set(), 1: set()}, {-1: [], 1: []}
     for _, _, t, rows in sorted(keepers, key=lambda k: k[:2], reverse=True):
         frames = set(people.frame[rows].tolist())

@@ -54,7 +54,9 @@ def test_a_yellow_ball_is_known_by_the_pictures_that_tell(video):
     yellow, white = (0.1, 0.7), (0.7, 0.1)
     assert repaints(*[yellow] * 5)
     assert not repaints(yellow, yellow)
-    assert not repaints(*[yellow] * 5, white, white)
+    assert repaints(*[yellow] * 5, white, white)
+    assert not repaints(*[yellow] * 5, *[white] * 5)
+    assert not repaints(*[(0.55, 0.6)] * 20)  # a white ball that is a little yellow in the light
 
 
 def test_samples_are_spread(video):

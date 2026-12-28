@@ -15,8 +15,9 @@ PEOPLE_SURE = 0.3  # these help to tell the ball from everything else
 BALL_MIN = 0.05  # the ball path decides which weak candidates are real
 LOOKS = 40, 80  # pictures to look at before deciding on the colour of the ball, in a short and in a longer video
 LONGER_S = 120
-CLEARLY = 0.2  # a score this much higher for the one colour than for the other
-YELLOW = 3  # so many pictures, and times as many as for white. Yellow balls had 5 to 12 for and at most 1 against, white ones at most 2 for
+BALL_SURE = 0.4  # only pictures with such a score count, plain or repainted: in the others there may be no ball
+SURE_LOOKS = 3
+YELLOW = 1.2  # repainted, a yellow ball scored 1.37 to 48 times as high (6 videos); white ones 0.7 to 1.09 times (18 videos)
 ONE_PERSON = 0.85  # two boxes that share more are one person seen as a player and as a referee (labels: 4 of 37,909 people)
 ROLES = ("player", "goalkeeper", "referee")
 
@@ -98,15 +99,15 @@ def yellow_to_white(image: np.ndarray) -> np.ndarray:
 
 def find_ball_colour(clip: Clip, detector: Detector) -> None:
     """The detector only learned white balls. Repaint every picture if that shows the ball much better."""
-    white = yellow = 0
+    sure = []
     images = samples(clip, LOOKS[(clip.stop - clip.start) / clip.fps > LONGER_S])
     while group := list(islice(images, BATCH)):
         best = []
         for detector.repaint in (False, True):
             best.append(np.array([f.ball[:, 2].max(initial=0) for f in detector.look(group)]))
-        yellow += int((best[1] > best[0] + CLEARLY).sum())
-        white += int((best[0] > best[1] + CLEARLY).sum())
-    detector.repaint = yellow >= YELLOW * max(1, white)
+        sure += [pair for pair in zip(*best) if max(pair) >= BALL_SURE]
+    white, yellow = np.sum(sure, axis=0) if sure else (0, 0)
+    detector.repaint = bool(len(sure) >= SURE_LOOKS and yellow > YELLOW * white)
     if detector.repaint:
         print("  yellow ball: looking for it on repainted pictures", flush=True)
 

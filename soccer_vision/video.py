@@ -159,11 +159,12 @@ def _check_times(path: str | Path, times: list[str], fps: float, total: int, sta
         raise ValueError(f"The frame rate of {path} changes along the way. {REPAIR}")
 
 
-def first_picture_s(path: str | Path) -> float:
-    """ffmpeg counts from where the file starts, we count from the first picture, and sound can start earlier."""
-    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time:format=start_time", "-of", "json"]
+def first_picture_s(path: str | Path, of: str = "v:0") -> float:
+    """ffmpeg counts from where the file starts, we count from the first picture, and sound can start earlier.
+    With `of` a:0 it is when the sound starts."""
+    command = ["ffprobe", "-v", "error", "-select_streams", of, "-show_entries", "stream=start_time:format=start_time", "-of", "json"]
     starts = json.loads(subprocess.run([*command, str(Path(path).resolve())], capture_output=True, check=True).stdout)
-    return float(starts["streams"][0].get("start_time", 0)) - float(starts["format"].get("start_time", 0))
+    return float((starts["streams"] or [{}])[0].get("start_time", 0)) - float(starts["format"].get("start_time", 0))
 
 
 _running = []  # the threads of `ahead`, the outer one first when one reads from another

@@ -171,6 +171,27 @@ def test_annotated_video_has_the_sound_of_its_part(video, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("kind", ["mp4", "ts"])
+@pytest.mark.parametrize("start", [0, 1, 3])
+def test_sound_that_starts_after_the_picture(tmp_path, kind, start):
+    """A beep in the fourth second. In a recording from TV it came as much too early as the sound started late."""
+    film = tmp_path / f"film.{kind}"
+    beep = "aevalsrc='if(between(t,2,2.2),0.8*sin(6283*t),0)':d=6:s=48000"
+    pictures = ["-f", "lavfi", "-i", "color=s=160x96:r=25:d=8", "-itsoffset", "2", "-f", "lavfi", "-i", beep]
+    subprocess.run(["ffmpeg", "-v", "error", *pictures, "-pix_fmt", "yuv420p", film], check=True)
+    clip = open_clip(film, start, 5)
+    nobody = People(*(np.zeros((0, *shape)) for shape in [(), (), (4,), (), (), (3,)]))
+    draw(assemble(clip, nobody, [], {}, {}, []), tmp_path / "drawn.mp4")
+    played = ["-af", "aresample=async=1:first_pts=0", "-ac", "1", "-f", "f32le", "-"]  # with the silence before it
+    sound = subprocess.run(["ffmpeg", "-v", "error", "-i", tmp_path / "drawn.mp4", *played], capture_output=True, check=True).stdout
+    sound = np.abs(np.frombuffer(sound, np.float32))
+    assert abs(np.argmax(sound > 0.3) / 48000 - (4 - start)) < 0.1
+    assert abs(len(sound) / 48000 - 5) < 0.1
+    draw(assemble(open_clip(film, 0, 1.5), nobody, [], {}, {}, []), tmp_path / "drawn.mp4")  # before there is any sound
+    assert open_clip(tmp_path / "drawn.mp4").stop == 38
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_sound_that_cannot_be_written_is_left_out(video, tmp_path):
     film = tmp_path / "film.mov"
     command = ["ffmpeg", "-v", "error", "-i", str(video), "-f", "lavfi", "-i", "anullsrc=cl=mono:d=3"]

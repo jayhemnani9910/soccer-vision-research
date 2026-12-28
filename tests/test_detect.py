@@ -34,6 +34,29 @@ def test_repaints_only_for_a_yellow_ball(video, plain, repainted, expected):
     assert detector.repaint is expected
 
 
+def test_a_yellow_ball_is_known_by_the_pictures_that_tell(video):
+    """In a highlights video most pictures have no ball, and what looks like one is as good in both colours."""
+    def repaints(*told):
+        class Fake:
+            repaint = False
+            at = {False: 0, True: 0}
+
+            def look(self, images):
+                first = self.at[self.repaint]
+                self.at[self.repaint] += len(images)
+                scores = [told[n][self.repaint] if n < len(told) else 0.3 for n in range(first, first + len(images))]
+                return [FrameBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), np.array([[5, 5, s]])) for s in scores]
+
+        detector = Fake()
+        find_ball_colour(open_clip(video), detector)
+        return detector.repaint
+
+    yellow, white = (0.1, 0.7), (0.7, 0.1)
+    assert repaints(*[yellow] * 5)
+    assert not repaints(yellow, yellow)
+    assert not repaints(*[yellow] * 5, white, white)
+
+
 def test_samples_are_spread(video):
     assert len(list(samples(open_clip(video), 5))) == 5
     assert len(list(samples(open_clip(video, 0, 0.12), 40))) == 3

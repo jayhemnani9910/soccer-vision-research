@@ -31,20 +31,3 @@ jobs:
         run: python -m pytest -q
       - name: Command line
         run: soccer-vision --help
-
-  yt:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - name: Install
-        run: pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple -r yt/requirements.txt pytest
-      - name: Test
-        run: python -m pytest yt/tests -q
-      - name: Smoke
-        working-directory: yt
-        run: |
-          python query_video.py --help
-          python -c "import analyze_youtube_vlm as a; print(a.extract_frames.__name__)"

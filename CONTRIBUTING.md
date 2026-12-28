@@ -9,7 +9,6 @@ git clone https://github.com/jayhemnani9910/soccer-vision-research
 cd soccer-vision-research
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]" ruff==0.17.6
-pip install -r yt/requirements.txt   # only if you work on yt/
 ```
 
 A GPU is not needed for the tests. CPU PyTorch is enough.

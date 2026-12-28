@@ -109,10 +109,6 @@ What it does not do:
 6. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
 7. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 
-## Older experiment
-
-`yt/` picks keyframes from a video and asks a vision-language model to describe them. It is separate from the tool above. See [yt/README.md](yt/README.md).
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

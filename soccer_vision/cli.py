@@ -1,6 +1,7 @@
 """Command line: soccer-vision analyze, show, events, clips, export."""
 
 import argparse
+import contextlib
 import sqlite3
 import sys
 from pathlib import Path
@@ -120,11 +121,15 @@ def _folder(result: str) -> Path:
 
 
 def _export(args) -> None:
-    from .store import export, open_result
+    from .store import alone, export, open_result
 
-    folder = Path(args.out) if args.out else _folder(args.result) / "csv"
-    for path in export(open_result(args.result), folder):
-        print(path)
+    open_result(args.result).close()  # says so when there is none
+    result = _folder(args.result)
+    folder = Path(args.out) if args.out else result / "csv"
+    # a new analysis that ends meanwhile would take away some of the tables
+    with alone(result) if folder.resolve() == (result / "csv").resolve() else contextlib.nullcontext():
+        for path in export(open_result(args.result), folder):
+            print(path)
 
 
 def parser() -> argparse.ArgumentParser:

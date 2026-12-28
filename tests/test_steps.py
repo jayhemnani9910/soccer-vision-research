@@ -1,5 +1,7 @@
+import contextlib
 import hashlib
 import http.client
+import sqlite3
 from pathlib import Path
 
 import cv2
@@ -12,7 +14,7 @@ from soccer_vision.cli import main
 from soccer_vision.detect import FrameBoxes
 from soccer_vision.draw import draw
 from soccer_vision.pick import Seen
-from soccer_vision.store import alone, open_result, read_info
+from soccer_vision.store import alone, fcntl, open_result, read_info
 from soccer_vision.track import Tracker
 from soccer_vision.video import open_clip
 
@@ -143,7 +145,9 @@ def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, l
     assert [word for word in ("Quick", "wide") if any(word in note for note in notes)] == said
 
 
-def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, monkeypatch):
+@pytest.fixture
+def no_models(monkeypatch):
+    """An analysis that finds nothing, but goes all the way."""
     def missing(*_, **__):
         raise weights.DownloadError("no network")
 
@@ -155,10 +159,66 @@ def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, monkeyp
         "find_ball_colour": lambda *_: None, "PitchFinder": lambda *_: None, "find_pitch": lambda *_: {},
     }.items():
         monkeypatch.setattr(analyze, name, work)
+
+
+def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, no_models):
     _, saved = analyze.analyze(str(video), tmp_path / "out", device="cpu")
     info = read_info(open_result(saved))
     assert sum("no network" in note for note in info["notes"]) == 4
     assert info["models"].keys() == {"detector", "pitch-points", "pitch-lines"}
+
+
+@pytest.mark.parametrize("name", ["annotated.mp4", "csv/events.csv"])
+def test_files_that_are_not_ours_are_left_alone(video, tmp_path, no_models, capsys, name):
+    out = tmp_path / "out"
+    file = out / name
+    file.parent.mkdir(parents=True)
+    file.write_text("mine")
+    command = ["analyze", str(video), "-o", str(out), "--no-video", "--device", "cpu"]
+    assert main(command) == 1
+    assert "use another output folder" in capsys.readouterr().err
+    assert file.read_text() == "mine" and not (out / "match.db").exists()
+    file.unlink()
+    assert main(command) == 0
+    file.write_text("of that result")
+    assert main(command) == 0
+    assert not file.exists()
+
+
+@pytest.mark.skipif(fcntl is None, reason="cannot lock here")
+def test_no_export_while_a_new_result_is_made(video, tmp_path, no_models, capsys):
+    analyze.analyze(str(video), tmp_path, device="cpu")
+    with alone(tmp_path):
+        for more in [], ["-o", str(tmp_path / "x" / ".." / "csv")]:
+            assert main(["export", str(tmp_path), *more]) == 1
+            assert "Another run is writing" in capsys.readouterr().err
+        assert main(["export", str(tmp_path), "-o", str(tmp_path / "other")]) == 0
+    assert main(["export", str(tmp_path)]) == 0
+
+
+def test_an_export_without_a_result_says_so(tmp_path, capsys):
+    with alone(tmp_path):
+        assert main(["export", str(tmp_path)]) == 1
+    assert main(["export", str(tmp_path / "typo")]) == 1
+    assert capsys.readouterr().err.count("No analysis at") == 2
+    assert not list(tmp_path.iterdir())
+
+
+def test_an_export_is_of_the_result_that_is_there_when_it_starts(video, tmp_path, no_models, monkeypatch):
+    """A new result can come while it waits for the folder."""
+    analyze.analyze(str(video), tmp_path, device="cpu")
+
+    @contextlib.contextmanager
+    def slowly(folder):
+        with sqlite3.connect(tmp_path / "new.db") as db:
+            sqlite3.connect(tmp_path / "match.db").backup(db)
+            db.execute("INSERT INTO cuts VALUES (12345, 1)")
+        (tmp_path / "new.db").replace(tmp_path / "match.db")
+        yield
+
+    monkeypatch.setattr("soccer_vision.store.alone", slowly)
+    assert main(["export", str(tmp_path)]) == 0
+    assert "12345" in (tmp_path / "csv" / "cuts.csv").read_text()
 
 
 def test_a_broken_download_leaves_nothing_behind(monkeypatch, tmp_path):

@@ -1,6 +1,7 @@
 """Reading video files, and fetching a link with yt-dlp."""
 
 import contextlib
+import hashlib
 import json
 import math
 import queue
@@ -119,8 +120,8 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
     shown, hidden = _times(path)
     total = min(total, len(shown)) if hidden else total
     missing_s = (total - len(shown)) / fps
-    if shown and "N/A" not in shown and END_SLACK_S < missing_s <= END_SLACK_S + first_picture_s(path):
-        total = len(shown)  # the length in the file is that of the sound, which starts earlier
+    if shown and "N/A" not in shown and 0 < missing_s <= END_SLACK_S + max(0, first_picture_s(path)):
+        total = len(shown)  # the length in the file is that of the sound, which starts earlier or ends later
     start = round(start_s * fps)
     stop = total if duration_s is None else min(total, start + round(duration_s * fps))
     if start >= stop:
@@ -149,9 +150,10 @@ def _check_times(path: str | Path, times: list[str], fps: float, total: int, sta
         return
     if (stop - len(times)) / fps > END_SLACK_S:
         raise ValueError(f"{path} cannot be read past {len(times) / fps:.1f} s. {REPAIR}")
-    times = np.sort(np.array(times, float))[start:stop]
-    ahead_s = times - np.arange(len(times)) / fps
-    if len(times) and np.abs(ahead_s - ahead_s[0]).max() > CLOCK_SLACK_S:
+    times = np.sort(np.array(times, float))
+    # from the first picture on: a change before the start would make us start at another moment
+    ahead_s = (times - times[0] - np.arange(len(times)) / fps)[start:stop]
+    if len(ahead_s) and max(np.abs(ahead_s).max(), np.abs(ahead_s - ahead_s[0]).max()) > CLOCK_SLACK_S:
         raise ValueError(f"The frame rate of {path} changes along the way. {REPAIR}")
 
 
@@ -245,7 +247,8 @@ def _fetch(url: str, folder: Path) -> Path:
     # other files do not say how long the picture is when the sound is longer
     video, sort = "bestvideo[height<=1080][vcodec^=avc1]", []
     if shutil.which("ffmpeg"):
-        video = f"{video}+(bestaudio[ext=mp4]/bestaudio[ext=m4a])/{video}"
+        sound = "(bestaudio[ext=mp4]/bestaudio[ext=m4a]/bestaudio[acodec~='^(opus|vorbis)'])"
+        video = f"{video}+{sound}/bestvideo[height<=1080][vcodec~='^(vp0?9|av01|hev1|hvc1)']+{sound}/{video}"
         # YouTube often cuts off a plain file at 40 MB, but not the same video in segments, which ffmpeg puts right
         sort = ["res", "fps", "+proto"]
     began = []
@@ -254,6 +257,7 @@ def _fetch(url: str, folder: Path) -> Path:
         "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
         "format": f"{video}/bestvideo[height<=1080]/best[height<=1080]/best",
         "format_sort": sort,
+        "merge_output_format": "mp4",
         "js_runtimes": {name: {} for name in ("deno", "node", "bun", "quickjs")},  # any that is installed
         "noplaylist": True,
         "restrictfilenames": True,
@@ -268,6 +272,9 @@ def _fetch(url: str, folder: Path) -> Path:
                 raise ValueError(f"{url} is not one video: give the link of a single video")
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                 raise ValueError(f"{url} is a live stream: wait until it has ended")
+            if info.get("extractor_key") == "Generic":
+                # only named after the file: match.mp4 of another link would be taken for this one, or go on where that one stopped
+                ydl.params["outtmpl"]["default"] = str(folder / f"%(title).80B.{hashlib.sha256(url.encode()).hexdigest()[:8]}.%(ext)s")
             for left in reversed(range(TRIES)):
                 try:
                     info = ydl.extract_info(url, download=True)

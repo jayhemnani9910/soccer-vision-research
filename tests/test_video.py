@@ -1,6 +1,9 @@
 import dataclasses
 import shutil
 import subprocess
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
 import numpy as np
@@ -283,3 +286,84 @@ def test_a_start_at_the_second_frame_of_a_tv_recording(tmp_path):
     subprocess.run([*command, "-pix_fmt", "yuv420p", str(path)], check=True)
     whole, late = dict(open_clip(path).frames()), dict(open_clip(path, 0.04).frames())
     assert np.array_equal(late[1], whole[1]) and np.array_equal(late[100], whole[100])
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_start_after_the_frame_rate_changed(video, tmp_path):
+    """The part itself is even, but its first frame would be one of another moment."""
+    uneven = tmp_path / "uneven.mp4"
+    slower = "setpts='if(lt(N,25),3*N,50+N)/25/TB'"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-vf", slower, "-fps_mode", "vfr", uneven], check=True)
+    with pytest.raises(ValueError, match="frame rate"):
+        open_clip(uneven, 2.5, 0.8)
+    assert open_clip(video, 2, 0.8).start == 50
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_what_is_opened_can_be_read(tmp_path):
+    """0.4 s too late at the start and 0.4 s too early further on are 0.8 s to whoever reads from the start on."""
+    uneven = tmp_path / "uneven.mp4"
+    late = [np.interp(n, [10, 50, 150, 230, 300, 380], [0, 10, 10, -10, -10, 0]) for n in range(400)]
+    shift = "+".join(f"eq(N,{n})*{x:.3f}" for n, x in enumerate(late) if x)
+    source = ["-f", "lavfi", "-i", "testsrc=s=64x36:r=25:d=16", "-vf", f"settb=1/1000,setpts='(N+{shift})/25/TB'"]
+    subprocess.run(["ffmpeg", "-v", "error", *source, "-fps_mode", "passthrough", uneven], check=True)
+    assert open_clip(uneven).stop == 400
+    with pytest.raises(ValueError, match="frame rate"):
+        open_clip(uneven, 4)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_sound_that_ends_a_little_later(video, tmp_path):
+    longer = tmp_path / "longer.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-f", "lavfi", "-i", "sine=d=3.8", "-c:v", "copy", longer], check=True)
+    clip = open_clip(longer)
+    assert clip.stop == len(list(clip.frames())) == 75
+    with pytest.raises(ValueError, match="3.0 s long"):
+        open_clip(longer, 3.2)
+
+
+def test_two_links_with_the_same_file_name(tmp_path):
+    """Direct links are often all called match.mp4. The second gave the video of the first."""
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+    for name in ("one", "two"):
+        (tmp_path / "site" / name).mkdir(parents=True)
+        (tmp_path / "site" / name / "match.mp4").write_bytes(name.encode() * 1000)
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=tmp_path / "site")) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        links = [f"http://127.0.0.1:{server.server_port}/{name}/match.mp4" for name in ("one", "two")]
+        got = [download(link, tmp_path / "out") for link in links]
+        server.shutdown()
+    assert [path.read_bytes()[:3] for path in got] == [b"one", b"two"]
+
+
+@pytest.mark.parametrize("picture, sound, chosen", [
+    (("mp4", "avc1.64"), ("m4a", "mp4a.40"), "1+2"),
+    (("webm", "vp9"), ("m4a", "mp4a.40"), "1+2"),
+    (("mp4", "avc1.64"), ("webm", "opus"), "1+2"),
+    (("mp4", "avc1.64"), None, "1"),
+    (("webm", "vp8"), ("webm", "opus"), "1"),  # cannot be joined in an mp4
+])
+def test_the_sound_is_fetched_too(tmp_path, monkeypatch, picture, sound, chosen):
+    import yt_dlp
+
+    asked = []
+    monkeypatch.setattr("soccer_vision.video.shutil.which", lambda _: "ffmpeg")
+
+    class Fake(yt_dlp.YoutubeDL):
+        def extract_info(self, url, download=True, **more):
+            asked.append(self.params)
+            return {"id": "x", "title": "goal", "ext": "mp4"}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
+    download("https://example.org/x", tmp_path)
+    monkeypatch.undo()
+    formats = [{"format_id": "1", "url": "https://example.org/1", "ext": picture[0], "vcodec": picture[1], "acodec": "none", "height": 1080}]
+    if sound:
+        formats.append({"format_id": "2", "url": "https://example.org/2", "ext": sound[0], "vcodec": "none", "acodec": sound[1]})
+    options = {"format": asked[0]["format"], "quiet": True, "simulate": True, "allow_unplayable_formats": True}
+    info = yt_dlp.YoutubeDL(options).process_ie_result({"id": "x", "title": "goal", "extractor": "x", "formats": formats}, download=False)
+    assert info["format_id"] == chosen
+    assert asked[0]["merge_output_format"] == "mp4"

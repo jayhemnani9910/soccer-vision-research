@@ -502,3 +502,28 @@ def test_one_camera_that_runs_on_through_half_time():
     match = assemble(clip, people(*rows), [], balls, fits, [Hit(300.0, "shot", 0.9), Hit(1500.0, "shot", 0.9)])
     assert [e.goal_x for e in match.events] == [-52.5, 52.5]
     assert len({e.team for e in match.events}) == 1 and match.colours[match.events[0].team, 0] > 150  # white both times
+
+
+def test_a_shirt_that_cannot_be_seen_for_a_while_is_still_the_same_shirt(clip, fits, squad):
+    whole = assemble(clip, squad, [], {}, fits, [])
+    hidden = (squad.track == 13) & (squad.frame >= 50) & (squad.frame < 150)
+    shirt = squad.shirt.copy()
+    shirt[hidden] = np.nan
+    match = assemble(clip, replace(squad, shirt=shirt), [], {}, fits, [])
+    assert match.team.tolist() == whole.team.tolist() and np.array_equal(match.people.track, whole.people.track)
+
+
+def test_the_shooter_is_the_last_attacker_at_the_ball(clip, fits, squad):
+    """The defender in the way is nearest when the shot is timed."""
+    balls = {n: np.array([[16 * x + 960, 16 * y + 540, 1.0]]) for n in range(FRAMES) for x, y in [(-25, -12) if n < 95 else (-28, 5)]}
+    match = assemble(clip, squad, [], balls, fits, [Hit(4.0, "shot", 0.9)])
+    event = match.events[0]
+    assert (event.team, event.player) == (1, number_at(match, -25, -12))
+    assert np.allclose((event.x, event.y), (-25, -12), atol=0.5)
+
+
+def test_a_header_without_a_known_player_has_no_place(clip, fits, squad):
+    balls = ball_at(10, 20)
+    for label, known in ("header", False), ("pass", True):
+        event = assemble(clip, squad, [], balls, fits, [Hit(4.0, label, 0.9)]).events[0]
+        assert event.player == -1 and np.isfinite(event.x) == known

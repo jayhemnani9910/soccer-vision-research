@@ -61,7 +61,6 @@ def split_by_shirt(people: People, colours: np.ndarray, rate: float) -> tuple[Pe
     shirts = _scaled(people.shirt)
     # -1 is clearly team 0, +1 clearly team 1
     lean = (np.linalg.norm(shirts - a, axis=1) - np.linalg.norm(shirts - b, axis=1)) / np.linalg.norm(a - b)
-    lean = np.nan_to_num(lean)
     window = max(1, round(MIN_PIECE_S * rate) | 1)
     track = np.full(len(people), -1)
     teams = []
@@ -70,7 +69,10 @@ def split_by_shirt(people: People, colours: np.ndarray, rate: float) -> tuple[Pe
             track[rows] = len(teams)
             teams.append(-1)
             continue
-        side = uniform_filter1d(lean[rows], window, mode="nearest") > 0
+        # where the shirt cannot be seen, it is the one seen before and after
+        own, seen = lean[rows], ~np.isnan(lean[rows])
+        own = np.interp(np.arange(len(rows)), np.flatnonzero(seen), own[seen])
+        side = uniform_filter1d(own, window, mode="nearest") > 0
         for start, stop in runs(side):
             if stop - start < window and stop - start < len(rows):
                 # too short to be a swap: give it to the neighbour

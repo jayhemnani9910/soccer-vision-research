@@ -443,8 +443,9 @@ def _events(match: Match, hits: "list[Hit]", ends: Ends) -> list[Event]:
             # a shot is by the team that attacks that goal, whoever was nearest to the ball
             goal = in_view
             if defends_right >= 0 and team != (attacks := defends_right if goal < 0 else 1 - defends_right):
-                player, team = -1, attacks
-        x, y = _where(match, rows_at.get(n, []), player, ball_at.get(n))
+                player, team = _last_at_ball(match, n, attacks), attacks
+        # the ball of a header is metres up, and would be placed far behind the player
+        x, y = _where(match, rows_at.get(n, []), player, None if hit.label == "header" else ball_at.get(n))
         events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y), goal * LENGTH / 2 or np.nan))
     return sorted(events, key=lambda e: e.time)
 
@@ -460,6 +461,12 @@ def _kicker(match: Match, last: int, is_pass: bool) -> tuple[int, int]:
         return back[0] if back else (-1, -1)
     team, alone = max(sides, key=sides.count)  # the later one when equal
     return next(((p, t) for p, t in back if t == team and p >= 0 and alone in (-1, p)), (-1, team))
+
+
+def _last_at_ball(match: Match, n: int, team: int) -> int:
+    """The last player of this team at the ball in the second up to frame `n`, or -1."""
+    back = (match.holder.get(m, (-1, -1)) for m in range(n, n - round(match.clip.fps), -match.clip.step))
+    return next((player for player, side in back if side == team and player >= 0), -1)
 
 
 def _goal_in_view(match: Match, rows) -> int:

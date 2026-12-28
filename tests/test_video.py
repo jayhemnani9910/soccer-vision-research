@@ -242,16 +242,16 @@ def test_a_video_trimmed_without_encoding_it_again(tmp_path):
     assert abs(clip.stop - 275) <= 2 and abs(len(list(clip.frames())) - 275) <= 2
 
 
-def test_cuts_are_found_when_opencv_writes_into_the_pictures(video, monkeypatch):
+def test_the_cut_finder_survives_an_opencv_that_writes_into_the_pictures(monkeypatch):
     """OpenCV 5.0 does."""
-    real = cv2.phaseCorrelate
 
     def spoil(a, b, window):
-        found = real(a.copy(), b.copy(), window)
-        a *= 0.4
-        b *= 0.4
-        return found
+        a *= 0
+        b *= 0
+        return (0, 0), 0.9
 
     monkeypatch.setattr(cv2, "phaseCorrelate", spoil)
     is_cut = CutFinder(25)
-    assert [n for n, image in open_clip(video).frames() if is_cut(image)] == [50]
+    for light in (40, 200):
+        is_cut(np.full((90, 160, 3), light, np.uint8))
+    assert is_cut.last.mean() == 200

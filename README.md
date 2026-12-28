@@ -92,7 +92,7 @@ What it does not do:
 1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. They are left out of close-ups, so the ball is often not marked there. A yellow ball is noticed at the start and handled.
 2. BoT-SORT follows people from frame to frame, starting again at each camera cut.
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
-4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place.
+4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place. Everyone's path on the pitch is smoothed over half a second, as a box that loses its feet for a moment would make a player jump.
 5. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
 6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 

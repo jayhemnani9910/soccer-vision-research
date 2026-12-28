@@ -4,6 +4,7 @@ import bisect
 
 import numpy as np
 
+from .teams import may_be_one
 from .track import People, rows_by
 
 MAX_GAP_S = 4.0
@@ -12,8 +13,10 @@ SLACK = 1.5  # metres of position error
 ENDS = 5  # boxes averaged at each end of a piece
 
 
-def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cuts: list[int]) -> np.ndarray:
-    """New track id for every row. `place` is metres on the pitch, `group` a team-and-role label per track id."""
+def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cuts: list[int], shirt=None) -> np.ndarray:
+    """New track id for every row. `place` is metres on the pitch, `group` a team-and-role label per track id,
+    `shirt` the number on the shirt or 0."""
+    shirt = np.zeros_like(group) if shirt is None else shirt
     pieces = rows_by(people.track)
     known = []
     for t, rows in pieces.items():
@@ -36,9 +39,13 @@ def rejoin(people: People, place: np.ndarray, group: np.ndarray, fps: float, cut
                 options.append((distance + gap, a, b))
     # best pairs first; every piece has at most one next and one previous piece
     after, before = {}, {}
+    numbers = {t: [shirt[t]] for t in pieces}  # one list for all pieces joined so far
     for _, a, b in sorted(options):
-        if a not in after and b not in before:
+        if a not in after and b not in before and all(may_be_one(m, n) for m in numbers[a] for n in numbers[b]):
             after[a], before[b] = b, a
+            numbers[a] += numbers[b]
+            for t in [t for t, own in numbers.items() if own is numbers[b]]:
+                numbers[t] = numbers[a]
     new = np.full(len(people), -1)
     count = 0
     for t in pieces:

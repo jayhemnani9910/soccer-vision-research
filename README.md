@@ -26,6 +26,7 @@ soccer-vision analyze match.mp4 -o out --start 600 --duration 60     # one minut
 soccer-vision analyze match.mp4 -o out --quick                  # faster, finds the ball less often
 soccer-vision show out                                          # the summary again: ball and events per team
 soccer-vision events out --type shot --team A                   # list events
+soccer-vision events out --number 10 --team A                   # those of one shirt number, where it was read
 soccer-vision clips out --type shot                             # cut every shot out as a short video
 soccer-vision clips out --type shot --drawn                     # the same with rings and map
 soccer-vision export out                                        # CSV files
@@ -43,7 +44,7 @@ YouTube changes often. If a link stops working, update yt-dlp (`pip install -U y
 
 Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so an event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.
 
-You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow and took 8.1 GB of memory in a test. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
+You need Python 3.11 or newer. The models (about 900 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow and took 8.1 GB of memory in a test. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
 
 Measured on a laptop with an RTX 3070 (8 GB):
 
@@ -89,7 +90,8 @@ Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack
 
 What it does not do:
 
-- No names and no shirt numbers. A player number is one track, and a player who leaves the picture comes back with a new number.
+- No names. A player is one track, like `A73`, and gets a new one after leaving the picture or a camera cut.
+- The number on the shirt (`A73 #10`, `shirt_number` in the table `players`) is only there when it could be read: for 190 of 439 players in 16 clips the tool was tuned on, and 180 of those 190 were right. In two highlights videos that were not used for this, 120 were checked by eye and 115 were right. It takes a few looks at someone's back. A 1 is never given: it was read often and was always half a number or a stripe. Where two players of a team were mixed up, the number can belong to the other one.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
 - Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, one of about 60 listed shots was a replay.
 - Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
@@ -102,9 +104,10 @@ What it does not do:
 1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. They are left out of close-ups, so the ball is often not marked there. A yellow ball is noticed at the start and handled.
 2. BoT-SORT follows people from frame to frame, starting again at each camera cut.
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
-4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place. Everyone's path on the pitch is smoothed over half a second, as a box that loses its feet for a moment would make a player jump.
-5. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
-6. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
+4. PARSeq, a reader for any text, reads the numbers on the shirts. A number counts when several looks agree.
+5. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place. Everyone's path on the pitch is smoothed over half a second, as a box that loses its feet for a moment would make a player jump.
+6. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
+7. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 
 ## Older experiment
 
@@ -116,7 +119,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Copyright (C) 2026 Jay Hemnani. Licensed under the [GNU AGPL v3.0](LICENSE), because the tool is built on [Ultralytics](https://github.com/ultralytics/ultralytics), which is AGPL-3.0. Code under `soccer_vision/vendor/` keeps its own licence: PnLCalib is GPL-2.0-or-later, T-DEED is GPL-3.0, WASB is MIT.
+Copyright (C) 2026 Jay Hemnani. Licensed under the [GNU AGPL v3.0](LICENSE), because the tool is built on [Ultralytics](https://github.com/ultralytics/ultralytics), which is AGPL-3.0. Code under `soccer_vision/vendor/` keeps its own licence: PnLCalib is GPL-2.0-or-later, T-DEED is GPL-3.0, WASB is MIT, PARSeq is Apache-2.0.
 
 The models are not part of this repository. Each is downloaded from its author. What the football detector was trained on is not stated by its author:
 
@@ -126,9 +129,10 @@ The models are not part of this repository. Each is downloaded from its author. 
 | [acatorcini/yolov9-soccer-ball](https://huggingface.co/acatorcini/yolov9-soccer-ball) | ball | AGPL-3.0 |
 | [WASB](https://github.com/nttcom/WASB-SBDT) by NTT Communications | ball | MIT |
 | [PnLCalib](https://github.com/mguti97/PnLCalib) by Marc Gutiérrez-Pérez | pitch lines | CC BY 4.0 |
+| [PARSeq](https://github.com/baudm/parseq) by Darwin Bautista | shirt numbers | Apache-2.0 |
 | [T-DEED](https://github.com/arturxe2/T-DEED) by Artur Xarles | events | none stated for the weights; the code is GPL-3.0 |
 
-One small T-DEED source file comes from [GSF](https://github.com/swathikirans/GSF), which has no licence, so it is downloaded too and not copied here. If the event model or one of the extra ball models cannot be downloaded, everything else still works.
+One small T-DEED source file comes from [GSF](https://github.com/swathikirans/GSF), which has no licence, so it is downloaded too and not copied here. If the event model, the number reader or one of the extra ball models cannot be downloaded, everything else still works.
 
 The pitch and event models learned from [SoccerNet](https://www.soccer-net.org) videos. For the pitch model its author allows commercial use, with credit. The page of the event model says nothing about it: ask its author before you use this tool commercially.
 

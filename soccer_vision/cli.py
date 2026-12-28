@@ -47,6 +47,9 @@ def _show(args) -> None:
         tracks = db.execute("SELECT count(*) FROM players WHERE team = ?", (team,)).fetchone()[0]
         share = f", at the ball in {at_ball[team]} of {known} frames ({at_ball[team] / known:.0%})" if known else ""
         print(f"Team {team}    shirt {colour}, {tracks} tracks{share}")
+        numbers = db.execute("SELECT DISTINCT shirt_number FROM players WHERE team = ? AND shirt_number > 0 ORDER BY 1", (team,)).fetchall()
+        if numbers:
+            print(f"          numbers read: {', '.join(str(n) for n, in numbers)}")
     counts = db.execute("SELECT event, count(*), sum(team = 'A'), sum(team = 'B') FROM events GROUP BY event ORDER BY 2 DESC, event").fetchall()
     for i, (event, n, a, b) in enumerate(counts or [("none", 0, 0, 0)]):
         of = f"{n:>4} {event:<12}A {a or 0:>4}   B {b or 0:>4}" if n else event  # the rest is by a team that could not be told
@@ -60,13 +63,17 @@ def _count(db, table: str) -> int:
 
 
 def _find_events(db, args) -> list:
-    query, values = "SELECT * FROM events WHERE score >= ?", [args.min_score]
+    query = "SELECT events.*, shirt_number FROM events LEFT JOIN players USING (player) WHERE score >= ?"
+    values = [args.min_score]
     if args.type:
         query += f" AND event IN ({', '.join('?' * len(args.type))})"
         values += args.type
     if args.team:
-        query += " AND team = ?"
+        query += " AND events.team = ?"
         values.append(args.team)
+    if args.number is not None:
+        query += " AND shirt_number = ?"
+        values.append(args.number)
     found = db.execute(query + " ORDER BY time", values).fetchall()
     if not found:
         print("no such events", file=sys.stderr)
@@ -77,9 +84,9 @@ def _events(args) -> None:
     from .store import open_result
 
     for e in _find_events(open_result(args.result), args):
-        who = f"{e['team'] or '-'}{e['player'] or ''}"
+        who = f"{e['team'] or '-'}{e['player'] or ''}{' #' + str(e['shirt_number']) if e['shirt_number'] else ''}"
         where = "" if e["pitch_x"] is None else f"{e['pitch_x']:6.1f} {e['pitch_y']:6.1f} m"
-        print(f"{clock(e['time'])}  {e['event']:<10} {who:<6} {e['score']:.2f}  {where}".rstrip())
+        print(f"{clock(e['time'])}  {e['event']:<10} {who:<10} {e['score']:.2f}  {where}".rstrip())
 
 
 def _clips(args) -> None:
@@ -141,6 +148,7 @@ def parser() -> argparse.ArgumentParser:
     which.add_argument("result", help="the results folder")
     which.add_argument("--type", action="append", choices=sorted(SHOWN), help="only this event; can be repeated")
     which.add_argument("--team", choices=["A", "B"])
+    which.add_argument("--number", type=int, metavar="N", help="only by the player with this number on the shirt, where it could be read")
     which.add_argument("--min-score", type=float, default=0, metavar="N", help="only events the model scored this high")
 
     p = commands.add_parser("events", parents=[which], help="list the events")

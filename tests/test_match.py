@@ -175,6 +175,11 @@ def test_camera_that_jumps_is_a_wrong_fit(clip, fits, squad):
     assert (np.abs(placed[:, 1]) < 16).all()
     # another shot may come from another camera
     assert steady({0: fits[0], 10: fits[0], 20: fits[0], 100: flipped}, [90]).keys() == {0, 10, 20, 100}
+    # with two there is no telling which is wrong; halfway between them there would be no camera at all
+    assert steady({0: fits[0], 20: flipped, 40: fits[0], 50: fits[0]}, [25]).keys() == {40, 50}
+    aside = Fit(MATRIX, fits[0].camera + [40, 0, 0], 1.0)
+    assert not steady({0: fits[0], 20: aside}, []) and len(steady({0: fits[0], 20: fits[0]}, [])) == 2
+    assemble(clip, squad, [25], {}, {0: fits[0], 20: flipped, 40: fits[0], 60: fits[0]}, [])
 
 
 def test_only_one_goalkeeper_at_each_end(clip, fits, squad):
@@ -224,13 +229,21 @@ def test_rejoin_needs_same_team_reach_and_no_cut():
     rows = people(person(0, 0, 0, RED, frames=range(50)), person(1, 4, 0, RED, frames=range(75, 125)))
     place = np.array([[0.0, 0] if t == 0 else [4.0, 0] for t in rows.track])
 
-    def tracks(place=place, group=(0, 0), cuts=()):
-        return len(set(rejoin(rows, place, np.array(group), 25, list(cuts)).tolist()))
+    def tracks(place=place, group=(0, 0), cuts=(), shirt=None):
+        return len(set(rejoin(rows, place, np.array(group), 25, list(cuts), shirt).tolist()))
 
     assert tracks() == 1
     assert tracks(group=(0, 1)) == 2
     assert tracks(cuts=[60]) == 2
+    assert [tracks(shirt=np.array(s)) for s in ([7, 0], [7, 7], [17, 7], [7, 8])] == [1, 1, 1, 2]
     assert tracks(place=place * 10) == 2  # 40 m in one second
+
+
+def test_a_piece_without_a_number_does_not_join_two_numbers():
+    rows = people(*(person(t, 0, 0, RED, frames=range(60 * t, 60 * t + 50)) for t in range(3)))
+    for shirt, count in ([10, 0, 7], 2), ([17, 7, 27], 2), ([10, 0, 10], 1):
+        joined = rejoin(rows, np.zeros((len(rows), 2)), np.zeros(3, int), 25, [], np.array(shirt))
+        assert len(set(joined.tolist())) == count
 
 
 def test_camera_is_carried_along_close_to_a_fit_in_the_same_shot(clip):

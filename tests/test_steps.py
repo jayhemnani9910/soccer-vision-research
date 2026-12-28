@@ -128,16 +128,37 @@ def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, l
     monkeypatch.setattr(analyze, "fetch", lambda name: None)
     monkeypatch.setattr(analyze, "find_ball_colour", lambda clip, detector: None)
     monkeypatch.setattr(analyze, "Detector", lambda device, without, fast: used.update(without=without) or detector)
+    monkeypatch.setattr(analyze, "NumberReader", lambda device: lambda looks: np.zeros((len(looks), 100)))
     monkeypatch.setattr(analyze, "PitchFinder", lambda device, fast: None)
     monkeypatch.setattr(analyze, "find_pitch", lambda clip, finder: {})
     monkeypatch.setattr(analyze, "Spotter", lambda device, hop, fast: lambda clip: [])
     match, saved = analyze.analyze("derby-2:1.mp4", Path("out-2:1"), device="cpu", quick=quick)
     draw(match, saved.with_name("annotated.mp4"))
     assert open_clip(saved.with_name("annotated.mp4")).stop == looks
-    notes = read_info(open_result(saved))["notes"]
+    info = read_info(open_result(saved))
+    notes = info["notes"]
+    assert ("ball-heatmap" in info["models"]) != quick and "detector" in info["models"]
     assert len(seen) == looks
     assert used["without"] == (("ball-heatmap",) if quick else ())
     assert [word for word in ("Quick", "wide") if any(word in note for note in notes)] == said
+
+
+def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, monkeypatch):
+    def missing(*_, **__):
+        raise weights.DownloadError("no network")
+
+    def detector(images, moves):
+        return [FrameBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), np.zeros((0, 3)), Seen(np.zeros((0, 5)), np.zeros((0, 4)), m)) for m in moves]
+
+    for name, work in {
+        "fetch": missing, "NumberReader": missing, "Spotter": missing, "Detector": lambda *_: detector,
+        "find_ball_colour": lambda *_: None, "PitchFinder": lambda *_: None, "find_pitch": lambda *_: {},
+    }.items():
+        monkeypatch.setattr(analyze, name, work)
+    _, saved = analyze.analyze(str(video), tmp_path / "out", device="cpu")
+    info = read_info(open_result(saved))
+    assert sum("no network" in note for note in info["notes"]) == 4
+    assert info["models"].keys() == {"detector", "pitch-points", "pitch-lines"}
 
 
 def test_a_broken_download_leaves_nothing_behind(monkeypatch, tmp_path):

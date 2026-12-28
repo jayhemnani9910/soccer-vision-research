@@ -32,8 +32,9 @@ def steady(fits: dict[int, Fit], cuts: list[int]) -> dict[int, Fit]:
     kept = {}
     for frames in shots.values():
         cameras = np.array([fits[n].camera for n in frames])
-        # with one or two fits there is no telling which one is wrong
-        jump = np.linalg.norm(cameras - np.median(cameras, axis=0), axis=1) if len(frames) > 2 else np.zeros(len(frames))
+        jump = np.linalg.norm(cameras - np.median(cameras, axis=0), axis=1)
+        if len(frames) == 2:  # no telling which one is wrong, so neither is used when they are far apart
+            jump *= 2
         kept.update({n: fits[n] for n, j in zip(frames, jump) if j <= MAX_JUMP})
     return kept
 

@@ -1,5 +1,6 @@
 """Reading video files, and fetching a link with yt-dlp."""
 
+import contextlib
 import json
 import math
 import queue
@@ -19,6 +20,7 @@ JUMP_S = 10  # a start before this is read up to, not jumped to
 CLOCK_SLACK_S = 0.5
 TRIES = 4  # for a download
 WAIT_S = 5
+FETCHED = "fetched.json"  # which file came from which link
 REPAIR = "Repair it first: ffmpeg -i VIDEO -vf fps=25 repaired.mp4"
 
 
@@ -223,6 +225,19 @@ def is_link(source: str) -> bool:
 
 
 def download(url: str, folder: Path) -> Path:
+    """The video of a link in `folder`, fetched only once: a run that goes on must not need the site again."""
+    note = folder / FETCHED
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        path = folder / json.loads(note.read_text(encoding="utf-8"))[url]
+        if path.is_file():
+            print(f"{path.name}: already fetched")
+            return path
+    path = _fetch(url, folder)
+    note.write_text(json.dumps({url: path.name}), encoding="utf-8")
+    return path
+
+
+def _fetch(url: str, folder: Path) -> Path:
     """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
     import yt_dlp
 

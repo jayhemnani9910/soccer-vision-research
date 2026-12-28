@@ -12,7 +12,8 @@ from numpy.lib.stride_tricks import sliding_window_view
 from .ball import LEAST, BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
-from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours, split_by_shirt, taken_for_referees, team_colours
+from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours
+from .teams import split_by_shirt, sure_number, taken_for_referees, team_colours
 from .track import People, rows_by
 from .video import Clip
 
@@ -78,6 +79,7 @@ class Match:
     place: np.ndarray  # metres on the pitch per row of people, nan when not known
     role: np.ndarray  # per player number
     team: np.ndarray  # per player number: 0, 1, or -1
+    shirt: np.ndarray  # per player number: the number on the shirt, 0 when not known
     colours: np.ndarray | None  # Lab shirt colour of team 0 and 1, for showing
     on_pitch: list[int]  # frames where the camera could be placed
     ball: BallPath
@@ -94,7 +96,10 @@ def assemble(
     fits: dict[int, Fit],
     hits: "list[Hit]",
     moves: dict[int, np.ndarray] = {},
+    read: np.ndarray | None = None,
 ) -> Match:
+    """`read` has the number on the shirt and its chance per row of people."""
+    read = np.zeros((len(people), 2)) if read is None else read
     cameras = fill_between(steady(fits, cuts), clip, cuts, moves)
     colours = team_colours(people, clip.fps)
     if len(people) and colours is not None:
@@ -110,7 +115,7 @@ def assemble(
         odd, own = judge_shirts(people, colours)
         role = np.where(own & taken_for_referees(people, team, own)[team], PLAYER, role)
         role, team = _odd_roles(people, place, role, odd, clip.rate), np.where(odd, -1, team)
-    people, place, role, team = _join(people, place, role, team, clip, cuts)
+    people, place, role, team, shirt = _join(people, place, role, team, read, clip, cuts)
     if colours is not None:
         colours = shown_colours(people, team, colours)
     ends = Ends(people, place, role, team, colours, cuts, clip.fps)
@@ -120,7 +125,7 @@ def assemble(
     # a ball in the air is seen against ground further away, often outside the pitch
     ball_place = _inside(locate(ball.frame, ball.xy, cameras), OUTSIDE)
     place = _smooth(people, _inside(place, FAR_OUTSIDE), clip)
-    match = Match(clip, cuts, people, place, role, team, colours, sorted(cameras), ball, ball_place, {}, [])
+    match = Match(clip, cuts, people, place, role, team, shirt, colours, sorted(cameras), ball, ball_place, {}, [])
     match.holder = _near_ball(match)
     match.events = _events(match, hits, ends)
     return match
@@ -150,7 +155,7 @@ def _with_people(candidates, people, cuts: list[int]) -> dict[int, np.ndarray]:
 def _without_spare_balls(candidates, cameras, people, places, clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:
     """Many grounds have spare balls all around the pitch, and they look exactly like the ball."""
     place = {n: to_pitch(cameras[n], found[:, :2]) for n, found in candidates.items() if n in cameras and len(found)}
-    half, near, kept = round(clip.rate / 2) * clip.step, 2 * clip.step, dict(candidates)
+    half, near, kept = max(1, round(clip.rate / 2)) * clip.step, 2 * clip.step, dict(candidates)
     rows_at, corner = rows_by(people.frame), np.array([LENGTH / 2, WIDTH / 2])
     for n, here in place.items():
         spare = (np.abs(here) > [LENGTH / 2 + SPARE, WIDTH / 2 + SPARE]).any(axis=1)
@@ -256,14 +261,17 @@ def _odd_roles(people, place, role, odd, rate):
     return role
 
 
-def _join(people, place, role, team, clip, cuts):
+def _join(people, place, role, team, read, clip, cuts):
     """Join pieces of one person, drop what is not a player or referee, and number the rest from 1."""
     if not len(people):
-        return people, place, np.zeros(1, int), np.full(1, -1)
+        return people, place, np.zeros(1, int), np.full(1, -1), np.zeros(1, int)
     group = np.where(role == PLAYER, team, 1 + role)
-    track = rejoin(people, place, group, clip.fps, cuts)
+    shirt = np.zeros(len(role), int)
+    for t, rows in rows_by(people.track).items():
+        shirt[t] = sure_number(read[rows]) if role[t] != REFEREE else 0
+    track = rejoin(people, place, group, clip.fps, cuts, shirt)
     number = np.full(len(people), -1)
-    roles, teams = [PLAYER], [-1]  # number 0 is not used
+    roles, teams, shirts = [PLAYER], [-1], [0]  # number 0 is not used
     for rows in rows_by(track).values():
         if len(rows) < MIN_TRACK_S * clip.rate:
             continue
@@ -274,9 +282,10 @@ def _join(people, place, role, team, clip, cuts):
         number[rows] = len(roles)
         roles.append(int(role[old]))
         teams.append(int(team[old]) if role[old] == PLAYER else -1)
+        shirts.append(sure_number(read[rows]) if role[old] != REFEREE else 0)
     keep = number >= 0
     kept = People(people.frame[keep], number[keep], *(getattr(people, f)[keep] for f in ("box", "score", "role", "shirt")))
-    return kept, place[keep], np.array(roles), np.array(teams)
+    return kept, place[keep], np.array(roles), np.array(teams), np.array(shirts)
 
 
 def _sides(people, place, role, team) -> tuple[np.ndarray, np.ndarray]:

@@ -65,7 +65,8 @@ class Writer:
 
     def close(self) -> None:
         if self.process:
-            self.process.stdin.close()
+            with contextlib.suppress(BrokenPipeError):  # ffmpeg is gone already, and says why itself
+                self.process.stdin.close()
             if self.process.wait():
                 raise RuntimeError(f"ffmpeg could not write {self.path}")
         else:
@@ -115,6 +116,7 @@ def draw(match: Match, path: Path) -> None:
         # reading, drawing and writing overlap
         for image in ahead(_drawn(match)):
             writer.write(image)
+        writer.close()
     except KeyboardInterrupt:
         # it reaches ffmpeg too, whose complaint would hide it
         with contextlib.suppress(OSError, RuntimeError):
@@ -122,9 +124,11 @@ def draw(match: Match, path: Path) -> None:
         part.unlink(missing_ok=True)
         raise
     except BaseException:
-        writer.close()
+        try:
+            writer.close()
+        finally:
+            part.unlink(missing_ok=True)  # it can be gigabytes, and a full disk is one reason to be here
         raise
-    writer.close()
     part.replace(path)
 
 
@@ -141,6 +145,10 @@ def sound_works(source: list[str]) -> bool:
     """Whether this ffmpeg input has sound that can be read, and written as AAC, which takes only some sets of channels."""
     trial = ["ffmpeg", "-v", "quiet", *source, "-map", "0:a:0", "-c:a", "aac", "-t", "1", "-f", "null", "-"]
     return not subprocess.run(trial, stdin=subprocess.DEVNULL).returncode
+
+
+def _shirt(match: Match, player: int) -> str:
+    return f" #{match.shirt[player]}" if match.shirt[player] else ""
 
 
 def _drawn(match: Match) -> Iterator[np.ndarray]:
@@ -173,7 +181,7 @@ def _drawn(match: Match) -> Iterator[np.ndarray]:
             width = int((people.box[r, 2] - people.box[r, 0]) * 0.7)
             for shade, thick in ((BLACK, 5), (colour, 3)):
                 cv2.ellipse(image, (x, y), (width, width // 3), 0, -30, 210, shade, max(1, round(thick * size)), cv2.LINE_AA)
-            name = "ref" if match.role[who] == REFEREE else f"{team_name(team) or '?'}{who}"
+            name = "ref" if match.role[who] == REFEREE else f"{team_name(team) or '?'}{who}{_shirt(match, who)}"
             _text(image, name, (x - width // 2, y + round(26 * size)), 0.6 * size, WHITE)
             on_map |= dot(match.place[r], colour, 4)
         if n in ball_at:
@@ -187,7 +195,7 @@ def _drawn(match: Match) -> Iterator[np.ndarray]:
         now = n / clip.fps
         recent = match.events[bisect.bisect_right(times, now - EVENT_S) : bisect.bisect_right(times, now)]
         for k, e in enumerate(recent):
-            who = f" {team_name(e.team) or ''}{e.player if e.player >= 0 else ''}".rstrip()
+            who = f" {team_name(e.team) or ''}{f'{e.player}{_shirt(match, e.player)}' if e.player >= 0 else ''}".rstrip()
             # beside the small pitch: the top corners have the scoreboard and logos of the broadcaster
             _text(image, f"{e.label}{who}", (round(clip.width * 0.615), clip.height - round((40 + 50 * k) * size)), 1.3 * size, WHITE)
         if on_map:

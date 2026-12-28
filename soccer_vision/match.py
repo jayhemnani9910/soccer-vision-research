@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from .ball import BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
@@ -18,6 +19,7 @@ if TYPE_CHECKING:  # spot.py loads torch, which showing a saved result does not 
 
 OUTSIDE = 4.0  # metres beyond the lines; people who stay further out are staff or crowd
 FAR_OUTSIDE = 10.0  # a single position further out than this is a mistake
+SMOOTH_S = 0.24  # to each side; on labelled clips steps faster than anyone runs went from 5.7% to 0.7%
 MIN_TRACK_S = 0.4  # shorter tracks are mostly false boxes
 NEAR = 0.6  # the ball is at someone's feet within this many of their own heights
 CLEAR = 1.5  # the second nearest person must be this many times further away
@@ -98,7 +100,8 @@ def assemble(
     team = _keeper_teams(people, place, role, team, clip.fps, sides)
     # a ball in the air is seen against ground further away, often outside the pitch
     ball_place = _inside(locate(ball.frame, ball.xy, cameras), OUTSIDE)
-    match = Match(clip, cuts, people, _inside(place, FAR_OUTSIDE), role, team, colours, sorted(cameras), ball, ball_place, {}, [])
+    place = _smooth(people, _inside(place, FAR_OUTSIDE), clip)
+    match = Match(clip, cuts, people, place, role, team, colours, sorted(cameras), ball, ball_place, {}, [])
     match.holder = _near_ball(match)
     match.events = _events(match, hits, sides)
     return match
@@ -124,6 +127,28 @@ def _inside(place: np.ndarray, margin: float) -> np.ndarray:
     with np.errstate(invalid="ignore"):
         inside = (np.abs(place) <= [LENGTH / 2 + margin, WIDTH / 2 + margin]).all(axis=1)
     return np.where(inside[:, None], place, np.nan)
+
+
+def _smooth(people: People, place: np.ndarray, clip: Clip) -> np.ndarray:
+    """Everyone's path without the jumps of a box that loses its feet for a moment: a running median, then a mean."""
+    half, smooth = max(1, round(SMOOTH_S * clip.rate)), place.copy()
+    for rows in rows_by(people.track).values():
+        at = (people.frame[rows] - people.frame[rows[0]]) // clip.step
+        path = np.full((at[-1] + 1 + 2 * half, 2), np.nan)
+        path[at + half] = place[rows]
+        near = np.sort(_both_sides(path, half), axis=-1)  # nan goes last
+        middle = np.isfinite(near).sum(axis=-1, keepdims=True) // 2  # the count is odd, or 0
+        path[half:-half] = np.take_along_axis(near, middle, -1)[..., 0]
+        near = _both_sides(path, half)
+        smooth[rows] = (np.nansum(near, axis=-1) / np.maximum(np.isfinite(near).sum(axis=-1), 1))[at]
+    return np.where(np.isnan(place), np.nan, smooth)
+
+
+def _both_sides(path: np.ndarray, half: int) -> np.ndarray:
+    """The places around each frame. One without its mirror image is left out, or whoever runs would seem to lag."""
+    near = sliding_window_view(path, 2 * half + 1, axis=0)
+    near = np.where(np.isnan(near[..., ::-1]), np.nan, near)
+    return np.where(np.isnan(near[..., half : half + 1]), np.nan, near)
 
 
 def _odd_roles(people, place, role, odd, rate):

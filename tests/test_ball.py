@@ -67,3 +67,11 @@ def test_a_short_shot_after_a_cut_keeps_its_ball():
     candidates |= {n: np.array([[900.0, 500, 0.4]]) for n in range(50, 57)}
     assert ball_path(candidates, 1920, 25, 1, [50]).frame.max() == 56
     assert ball_path(candidates, 1920, 25, 1, []).frame.max() == 49
+
+
+def test_a_hole_is_filled_in_only_when_the_ball_went_on_slowly():
+    """After a jump the two ends are mostly not one ball."""
+    for far, filled in (60, True), (400, False):
+        frames = {n: [(500, 500, 0.8)] for n in range(20)} | {n: [(500 + far, 500, 0.8)] for n in range(26, 46)}
+        found = path(frames).frame.tolist()
+        assert {0, 19, 26, 45} <= set(found) and (22 in found) == filled

@@ -16,6 +16,7 @@ BALL_MIN = 0.05  # the ball path decides which weak candidates are real
 LOOKS = 40  # pictures to look at before deciding on the colour of the ball
 BALL_SURE = 0.1  # mean best score below which a repainted ball is only noise
 YELLOW = 1.5  # repainted, a yellow ball scored 2.7 to 9 times as high; white ones 0.7 to 1.2 times
+ONE_PERSON = 0.85  # two boxes that share more are one person seen as a player and as a referee (labels: 4 of 37,909 people)
 ROLES = ("player", "goalkeeper", "referee")
 
 
@@ -64,6 +65,7 @@ class Detector:
     def _split(self, rows: np.ndarray) -> FrameBoxes:
         boxes, scores, classes = rows[:, :4], rows[:, 4], rows[:, 5].astype(int)
         people = (classes != self.ball_class) & (scores >= PEOPLE_MIN)
+        people[people] = _once(boxes[people])
         ball = classes == self.ball_class
         centre = (boxes[ball, :2] + boxes[ball, 2:]) / 2
         return FrameBoxes(
@@ -72,6 +74,18 @@ class Detector:
             np.array([self.role_of[c] for c in classes[people]], int),
             np.column_stack([centre, scores[ball]]),
         )
+
+
+def _once(boxes: np.ndarray) -> np.ndarray:
+    """False for a box that lies on an earlier one that is kept, which is the surer of the two."""
+    corner = np.minimum(boxes[:, None, 2:], boxes[None, :, 2:]) - np.maximum(boxes[:, None, :2], boxes[None, :, :2])
+    shared = corner.clip(0).prod(axis=2)
+    size = (boxes[:, 2:] - boxes[:, :2]).prod(axis=1)
+    same = shared > ONE_PERSON * (size[:, None] + size - shared)
+    kept = np.ones(len(boxes), bool)
+    for i in range(len(boxes)):
+        kept[i] = not (same[i, :i] & kept[:i]).any()
+    return kept
 
 
 def yellow_to_white(image: np.ndarray) -> np.ndarray:

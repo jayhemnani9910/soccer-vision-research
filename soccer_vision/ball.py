@@ -7,6 +7,7 @@ import numpy as np
 LINK_S = 0.6  # a path may bridge a hole this long
 SPEED = 1.2  # fastest believable move, in frame widths per second (camera moves included)
 JUMP_COST = 0.5  # full-speed moves cost this much score
+FILL_SPEED = 0.36  # frame widths per second: a faster hole is not filled in (right in 34 of 216 frames, slower in 668 of 1005)
 HOLE_COST = 0.06  # per frame without a candidate
 NEW_PATH_COST = 3.0  # starting somewhere else in the same shot needs this much evidence, at 25 frames a second
 LEAST = 0.02  # candidates less likely than this are not looked at
@@ -61,15 +62,16 @@ def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: i
     while i >= 0:
         chain.append(i)
         i = back[i]
-    path = _fill(p[chain[::-1]], linked_on[chain[::-1]], step)
+    path = _fill(p[chain[::-1]], linked_on[chain[::-1]], step, FILL_SPEED * width / fps)
     return _sure(path, np.array(sorted(candidates)), cuts, round(fps / 2 / step) * step)
 
 
-def _fill(path: np.ndarray, linked: np.ndarray, step: int) -> BallPath:
+def _fill(path: np.ndarray, linked: np.ndarray, step: int, fastest: float) -> BallPath:
+    """Add the frames without a ball where the path goes on, as a straight line of at most `fastest` pixels a frame."""
     frame, xy, score, seen = [], [], [], []
     for k, (n, x, y, s) in enumerate(path):
-        if linked[k]:
-            a = path[k - 1]
+        a = path[k - 1]
+        if linked[k] and np.hypot(x - a[1], y - a[2]) <= fastest * (n - a[0]):
             for m in range(int(a[0]) + step, int(n), step):
                 t = (m - a[0]) / (n - a[0])
                 frame.append(m)

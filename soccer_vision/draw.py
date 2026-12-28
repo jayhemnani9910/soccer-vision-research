@@ -19,6 +19,7 @@ from .video import ahead, with_progress
 GREY, WHITE, YELLOW, BLACK = (150, 150, 150), (255, 255, 255), (0, 230, 255), (0, 0, 0)
 EVENT_S = 1.5  # how long an event stays on screen
 HAS_COLOUR, STRONG = 8, 60  # Lab: a shirt with less is white, grey or black; one with more is drawn at least this strong
+TOO_ALIKE = 40  # Lab: two shades of one colour are drawn as a light and a dark one
 MAP_SCALE = 3  # pixels per metre on the small pitch
 
 
@@ -77,6 +78,8 @@ def team_colours(match: Match) -> list[tuple[int, int, int]]:
     coloured = strength > HAS_COLOUR
     hue = np.where(coloured, hue * np.maximum(1, STRONG / np.maximum(strength, 1)), hue)
     light = np.where(coloured, np.maximum(match.colours[:, :1], 140), match.colours[:, :1])
+    if np.linalg.norm(np.hstack([light, hue])[0] - np.hstack([light, hue])[1]) < TOO_ALIKE:
+        light = np.where(match.colours[:, :1] == match.colours[:, 0].max(), 220, 90)
     lab = np.uint8([np.clip(np.hstack([light, hue + 128]), 0, 255)])
     return [tuple(int(v) for v in c) for c in cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)[0]]
 

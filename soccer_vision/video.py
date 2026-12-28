@@ -192,15 +192,18 @@ def download(url: str, folder: Path) -> Path:
 
     # separate video streams go above 720p; ffmpeg joins them with the sound, which only `clips` uses. Only as mp4:
     # other files do not say how long the picture is when the sound is longer
-    video = "bestvideo[height<=1080][vcodec^=avc1]"
+    video, sort = "bestvideo[height<=1080][vcodec^=avc1]", []
     if shutil.which("ffmpeg"):
-        video = f"{video}+bestaudio[ext=m4a]/{video}"
+        video = f"{video}+(bestaudio[ext=mp4]/bestaudio[ext=m4a])/{video}"
+        # YouTube often cuts off a plain file at 40 MB, but not the same video in segments, which ffmpeg puts right
+        sort = ["res", "fps", "+proto"]
     began = []
     options = {
         "progress_hooks": [lambda _: began.append(True)],
         "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
         "format": f"{video}/bestvideo[height<=1080]/best[height<=1080]/best",
-        "http_chunk_size": 10 << 20,  # YouTube refuses the rest of some videos when asked for all at once
+        "format_sort": sort,
+        "js_runtimes": {name: {} for name in ("deno", "node", "bun", "quickjs")},  # any that is installed
         "noplaylist": True,
         "restrictfilenames": True,
     }

@@ -1,4 +1,5 @@
 import csv
+import shutil
 import subprocess
 import sys
 
@@ -11,6 +12,7 @@ from soccer_vision.draw import draw, team_colours
 from soccer_vision.match import assemble
 from soccer_vision.spot import Hit
 from soccer_vision.store import open_result, read_info, save
+from soccer_vision.track import People
 from soccer_vision.video import open_clip
 
 
@@ -113,3 +115,21 @@ def test_dull_shirts_are_drawn_in_clear_colours(squad, clip, fits):
     assert green.argmax() == 1 and blue.argmax() == 0
     match.colours = np.array([[20.0, 128, 126], [230, 127, 129]])  # black and white stay that
     assert [max(c) - min(c) < 12 for c in team_colours(match)] == [True, True]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_annotated_video_has_the_sound_of_its_part(video, tmp_path):
+    """Silence, then a tone after 2 seconds. The part starts at 1 second, so there the tone comes after 1."""
+    film = tmp_path / "film.mkv"
+    tone = "aevalsrc=if(gte(t\\,2)\\,sin(2000*t)\\,0):d=3"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-f", "lavfi", "-i", tone, "-c:v", "copy", str(film)], check=True)
+    for source, sounds in (film, True), (video, False):
+        clip, drawn = open_clip(source, 1), tmp_path / "annotated.mp4"
+        draw(assemble(clip, People(*(np.zeros((0, *shape)) for shape in [(), (), (4,), (), (), (3,)])), [], {}, {}, []), drawn)
+        assert open_clip(drawn).stop == 50
+        command = ["ffmpeg", "-v", "error", "-i", str(drawn), "-map", "0:a?", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"]
+        if not sounds:
+            assert subprocess.run(command, capture_output=True).returncode  # no sound in it
+            continue
+        heard = np.frombuffer(subprocess.run(command, capture_output=True, check=True).stdout, np.int16)
+        assert abs(np.flatnonzero(np.abs(heard.astype(int)) > 3000)[0] / 8000 - 1) < 0.05

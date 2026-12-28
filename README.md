@@ -27,12 +27,13 @@ soccer-vision analyze match.mp4 -o out --quick                  # faster, finds 
 soccer-vision show out                                          # the summary again
 soccer-vision events out --type shot --team A                   # list events
 soccer-vision clips out --type shot                             # cut every shot out as a short video
+soccer-vision clips out --type shot --drawn                     # the same with rings and map
 soccer-vision export out                                        # CSV files
 ```
 
 The folder then holds:
 
-- `annotated.mp4`: the video with players, ball, events and a small pitch map drawn on it.
+- `annotated.mp4`: the video with players, ball, events and a small pitch map drawn on it, with its sound.
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete. Delete it first in a folder that someone sent you: these files can run code when `analyze` opens them.
 
@@ -128,4 +129,6 @@ The models are not part of this repository. Each is downloaded from its author. 
 | [T-DEED](https://github.com/arturxe2/T-DEED) by Artur Xarles | events | none stated for the weights; the code is GPL-3.0 |
 
 One small T-DEED source file comes from [GSF](https://github.com/swathikirans/GSF), which has no licence, so it is downloaded too and not copied here. If the event model or one of the extra ball models cannot be downloaded, everything else still works.
+
+The pitch and event models learned from [SoccerNet](https://www.soccer-net.org) videos. For the pitch model its author allows commercial use, with credit. The page of the event model says nothing about it: ask its author before you use this tool commercially.
 

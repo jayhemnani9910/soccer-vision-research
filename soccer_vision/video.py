@@ -1,5 +1,6 @@
 """Reading video files, and fetching a link with yt-dlp."""
 
+import json
 import math
 import queue
 import shutil
@@ -145,6 +146,13 @@ def _check_times(path: str | Path, times: list[str], fps: float, total: int, sta
     ahead_s = times - np.arange(len(times)) / fps
     if len(times) and np.abs(ahead_s - ahead_s[0]).max() > CLOCK_SLACK_S:
         raise ValueError(f"The frame rate of {path} changes along the way. {REPAIR}")
+
+
+def first_picture_s(path: str | Path) -> float:
+    """ffmpeg counts from where the file starts, we count from the first picture, and sound can start earlier."""
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time:format=start_time", "-of", "json"]
+    starts = json.loads(subprocess.run([*command, str(path)], capture_output=True, check=True).stdout)
+    return float(starts["streams"][0].get("start_time", 0)) - float(starts["format"].get("start_time", 0))
 
 
 def ahead(items: Iterator, size: int = 8) -> Iterator:

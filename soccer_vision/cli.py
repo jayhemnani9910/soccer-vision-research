@@ -82,7 +82,7 @@ def _events(args) -> None:
 
 def _clips(args) -> None:
     from .clips import cut_clips
-    from .store import CLIPS, open_result, read_info
+    from .store import ANNOTATED, CLIPS, open_result, read_info
 
     if args.before < 0 or args.after <= 0:
         raise ValueError("--before must be 0 or more seconds, --after more than 0")
@@ -91,9 +91,14 @@ def _clips(args) -> None:
     # a full path: ffmpeg takes a name like "derby-2:1" for a web address
     folder = (Path(args.out) if args.out else _folder(args.result) / CLIPS).resolve()
     video = Path(args.video).resolve() if args.video else Path(info["video"])
-    if video.is_file() and info.get("bytes") not in (None, video.stat().st_size):
+    skipped, mark = 0, ""
+    if args.drawn:
+        video, skipped, mark = (_folder(args.result) / ANNOTATED).resolve(), info["from_s"], "drawn"
+        if not video.is_file():
+            raise ValueError(f"There is no {ANNOTATED} in the results folder: run analyze again without --no-video")
+    elif video.is_file() and info.get("bytes") not in (None, video.stat().st_size):
         raise ValueError(f"{video} is not the video that was analysed: its size is different")
-    for path in cut_clips(video, info["size"], _find_events(db, args), folder, args.before, args.after):
+    for path in cut_clips(video, info["size"], _find_events(db, args), folder, args.before, args.after, skipped, mark):
         print(path, flush=True)
 
 
@@ -142,6 +147,7 @@ def parser() -> argparse.ArgumentParser:
     p = commands.add_parser("clips", parents=[which], help="cut the events out of the video, one file each")
     p.add_argument("--before", type=float, default=6, metavar="S", help="seconds before the event (default: 6)")
     p.add_argument("--after", type=float, default=4, metavar="S", help="seconds after it (default: 4)")
+    p.add_argument("--drawn", action="store_true", help="cut them out of annotated.mp4, with the rings and the pitch map")
     p.add_argument("--video", help="where the video is now, if it was moved")
     p.add_argument("-o", "--out", help="folder for the clips (default: clips inside the results folder)")
     p.set_defaults(run=_clips)

@@ -14,7 +14,7 @@ from .ground import LENGTH, WIDTH
 from .store import team_name
 from .teams import REFEREE
 from .track import rows_by
-from .video import ahead, with_progress
+from .video import Clip, ahead, first_picture_s, with_progress
 
 GREY, WHITE, YELLOW, BLACK = (150, 150, 150), (255, 255, 255), (0, 230, 255), (0, 0, 0)
 EVENT_S = 1.5  # how long an event stays on screen
@@ -41,12 +41,14 @@ def encoder(width: int, height: int) -> list[str] | None:
 class Writer:
     """Writes H.264 with ffmpeg when it is installed, and plain MPEG-4 otherwise."""
 
-    def __init__(self, path: Path, width: int, height: int, fps: float):
+    def __init__(self, path: Path, width: int, height: int, fps: float, sound: list[str]):
+        """`sound` is the ffmpeg input that the sound comes from, if there is any."""
         self.path, self.process, self.video = path, None, None
         codec = encoder(width, height)
         if codec:
             command = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}"]
-            command += ["-r", f"{fps}", "-i", "-", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *codec]
+            command += ["-r", f"{fps}", "-i", "-", *sound, "-map", "0:v", *(["-map", "1:a:0", "-c:a", "aac"] if sound else [])]
+            command += ["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *codec]
             command += ["-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path)]
             self.process = subprocess.Popen(command, stdin=subprocess.PIPE)
         else:
@@ -107,7 +109,7 @@ def _empty_map() -> np.ndarray:
 
 def draw(match: Match, path: Path) -> None:
     part = path.with_name("part." + path.name)
-    writer = Writer(part, match.clip.width, match.clip.height, match.clip.rate)
+    writer = Writer(part, match.clip.width, match.clip.height, match.clip.rate, _sound(match.clip))
     try:
         # reading, drawing and writing overlap
         for image in ahead(_drawn(match)):
@@ -115,6 +117,16 @@ def draw(match: Match, path: Path) -> None:
     finally:
         writer.close()
     part.replace(path)
+
+
+def _sound(clip: Clip) -> list[str]:
+    """ffmpeg input for the sound of the clip, empty when it has none that can be read."""
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        return []
+    start = clip.start / clip.fps + first_picture_s(clip.path)
+    sound = ["-ss", f"{max(0, start):.3f}", "-t", f"{(clip.stop - clip.start) / clip.fps:.3f}", "-i", clip.path]
+    trial = subprocess.run(["ffmpeg", "-v", "quiet", *sound, "-map", "0:a:0", "-t", "1", "-f", "null", "-"], stdin=subprocess.DEVNULL)
+    return [] if trial.returncode else sound
 
 
 def _drawn(match: Match) -> Iterator[np.ndarray]:

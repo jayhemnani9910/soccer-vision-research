@@ -446,3 +446,18 @@ def test_goalkeepers_shirts_that_say_nothing_for_sure(monkeypatch):
     # a shot does not confirm itself, so one camera shot of the whole match says nothing
     assert Ends(*goalkeepers(plain[0], plain[2], cuts=cuts)).keepers == {}
     assert Ends(*goalkeepers(*plain, cuts=[])).keepers == {}
+
+
+def test_a_spare_ball_beside_the_pitch_is_not_the_ball(clip, fits, squad):
+    """Seen in Dutch and German videos: the ring sat on a ball behind the goal while another was played."""
+    spare, waiting = [16 * -30 + 960, 16 * -37 + 540, 0.9], [16 * 10 + 960, 16 * -34.5 + 540, 0.9]
+    played = {n: [16 * (-30 + n / 10) + 960, 540, 0.4] for n in range(FRAMES)}
+    balls = {n: np.array([spare, played[n]]) for n in range(FRAMES)}
+    match = assemble(clip, squad, [], balls, fits, [])
+    assert len(match.ball.frame) == FRAMES and np.abs(match.ball_place[:, 1]).max() < 1
+    # one that waits for a throw-in lies on the line, or a little behind it
+    match = assemble(clip, squad, [], {n: np.array([waiting]) for n in range(FRAMES)}, fits, [])
+    assert len(match.ball.frame) == FRAMES
+    # and one that rolls along outside is still the ball
+    out = {n: np.array([[16 * (-30 + n / 5) + 960, 16 * -37 + 540, 0.9], [960, 540, 0.02]]) for n in range(FRAMES)}
+    assert len(assemble(clip, squad, [], out, fits, []).ball.frame) == FRAMES

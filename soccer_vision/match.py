@@ -19,6 +19,8 @@ if TYPE_CHECKING:  # spot.py loads torch, which showing a saved result does not 
 
 OUTSIDE = 4.0  # metres beyond the lines; people who stay further out are staff or crowd
 FAR_OUTSIDE = 10.0  # a single position further out than this is a mistake
+SPARE = 1.0  # a ball that lies still this far outside the lines is a spare one; none was in play in 16 labelled clips
+STILL_M = 1.0  # in half a second
 SMOOTH_S = 0.24  # to each side; on labelled clips steps faster than anyone runs went from 5.7% to 0.7%
 MIN_TRACK_S = 0.4  # shorter tracks are mostly false boxes
 NEAR = 0.6  # the ball is at someone's feet within this many of their own heights
@@ -85,7 +87,7 @@ def assemble(
     moves: dict[int, np.ndarray] = {},
 ) -> Match:
     cameras = fill_between(steady(fits, cuts), clip, cuts, moves)
-    ball = ball_path(candidates, clip.width, clip.fps, clip.step, cuts)
+    ball = ball_path(_without_spare_balls(candidates, cameras, clip, cuts), clip.width, clip.fps, clip.step, cuts)
     colours = team_colours(people, clip.fps)
     if len(people) and colours is not None:
         people, team = split_by_shirt(people, colours, clip.rate)
@@ -127,6 +129,25 @@ def locate(frame: np.ndarray, pixels: np.ndarray, cameras: dict[int, np.ndarray]
         if n in cameras:
             place[rows] = to_pitch(cameras[n], pixels[rows])
     return place
+
+
+def _without_spare_balls(candidates, cameras, clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:
+    """Many grounds have spare balls all around the pitch, and they look exactly like the ball."""
+    place = {n: to_pitch(cameras[n], found[:, :2]) for n, found in candidates.items() if n in cameras and len(found)}
+    half, near, kept = round(clip.rate / 2) * clip.step, 2 * clip.step, dict(candidates)
+    for n, here in place.items():
+        spare = (np.abs(here) > [LENGTH / 2 + SPARE, WIDTH / 2 + SPARE]).any(axis=1)
+        sides = 0
+        for middle in (n - half, n + half):
+            if not spare.any() or bisect.bisect_right(cuts, middle) != bisect.bisect_right(cuts, n):
+                continue
+            there = [place[m] for m in range(middle - near, middle + near + 1, clip.step) if m in place]
+            if there:
+                sides += 1
+                spare &= (np.linalg.norm(here[:, None] - np.concatenate(there), axis=2) < STILL_M).any(axis=1)
+        if sides and not spare.all():  # with nothing else in view it may be the ball after all
+            kept[n] = candidates[n][~spare]
+    return kept
 
 
 def _inside(place: np.ndarray, margin: float) -> np.ndarray:

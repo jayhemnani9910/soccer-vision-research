@@ -136,8 +136,13 @@ def _sound(clip: Clip) -> list[str]:
     """ffmpeg input for the sound of the clip, empty when it has none that can be read."""
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         return []
-    start = clip.start / clip.fps + first_picture_s(clip.path)
-    sound = ["-ss", f"{max(0, start):.3f}", "-t", f"{(clip.stop - clip.start) / clip.fps:.3f}", "-i", clip.path]
+    start = max(0, clip.start / clip.fps + first_picture_s(clip.path))
+    # sound that starts later than that has to be told to wait: in a recording from TV ffmpeg plays it at once
+    wait = max(0, first_picture_s(clip.path, "a:0") - start)
+    length = (clip.stop - clip.start) / clip.fps  # ffmpeg counts the wait in
+    if wait >= length:
+        return []
+    sound = ["-itsoffset", f"{wait:.3f}", "-ss", f"{start + wait:.3f}", "-t", f"{length:.3f}", "-i", clip.path]
     return sound if sound_works(sound) else []
 
 

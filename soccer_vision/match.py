@@ -40,6 +40,7 @@ AT_GOAL = 9.0  # metres from the middle of the goal; in the same clips no refere
 SAME_SHIRT = 8.0  # Lab distance between two looks at one shirt; 3 was measured
 KEEPERS_APART = 40.0  # Lab distance between the shirts of the two goalkeepers
 SAME_KEEPER = 25.0  # closer than this to one of them; then 98% and more were right in two whole matches
+LIGHT_COUNTS = 0.5  # how much a difference in brightness counts in that, next to one in colour
 KEEPERS_SURE = 0.75  # and for each of the two, how the players stand must agree with the shirt this often
 SIDE_WINDOW_S = 120  # teams change ends at half-time, so only look this far around
 ONE_HALF = 15.0  # metres; with the people in view this far to one side, a shot is at the goal there
@@ -361,9 +362,11 @@ class Ends:
         if len(np.unique(seen[:, 4:], axis=0)) < 2:
             return {}
         shot, at_left, vote, count, shirt = seen[:, 0].astype(int), seen[:, 1] > 0, seen[:, 2], seen[:, 3], seen[:, 4:]
+        # one shirt is brighter under a lamp or in the sun, but keeps its colour
+        shirt = shirt * [LIGHT_COUNTS, 1, 1]
         found = KMeans(2, n_init=5, random_state=0).fit(shirt, sample_weight=count)
         off = np.linalg.norm(shirt - found.cluster_centers_[found.labels_], axis=1)
-        if np.linalg.norm(np.subtract(*found.cluster_centers_)) < KEEPERS_APART:
+        if np.linalg.norm(np.subtract(*found.cluster_centers_) / [LIGHT_COUNTS, 1, 1]) < KEEPERS_APART:
             return {}
         sure = off < SAME_KEEPER
         told, agrees = sure & (vote >= 0), found.labels_ == vote

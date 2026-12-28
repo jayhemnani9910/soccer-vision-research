@@ -148,7 +148,7 @@ def analyze(
     people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)
     moves = {n: seen.motion for n, seen in balls.items()}
-    balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width))
+    balls = steps.run("which one is the ball", lambda: weigh(balls, cuts, clip.width, clip.rate))
     fits = steps.run("pitch", lambda: find_pitch(clip, PitchFinder(device, frames >= LONG_REST)))
     try:
         hits = steps.run("events", lambda: Spotter(device, QUICK_HOP if quick else HOP, frames >= LONG_REST)(clip))

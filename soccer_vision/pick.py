@@ -9,7 +9,8 @@ SAME_PX = 14.0  # candidates of different models this close are one; pixels are 
 TOP = 15  # candidates kept per frame
 REACH = 6  # frames to look back and ahead for the same ball
 START = 3  # its speed is guessed from this many frames around
-FASTEST = 45.0  # pixels per frame, the camera's own movement taken out
+RATE = 25  # frames per second of the clips below; speeds are in pixels per frame at this rate
+FASTEST = 45.0  # the camera's own movement taken out
 BLOCK = 32  # frames at a time
 
 # One number per clue, in the order of _clues. Fitted by logistic regression on 19 labelled clips of 6 matches.
@@ -45,17 +46,17 @@ def merge(found: list[np.ndarray], scale: float) -> np.ndarray:
     return np.array(kept[:TOP]).reshape(-1, 2 + len(found))
 
 
-def weigh(seen: dict[int, Seen], cuts: list[int], width: int) -> dict[int, np.ndarray]:
+def weigh(seen: dict[int, Seen], cuts: list[int], width: int, rate: float) -> dict[int, np.ndarray]:
     """(x, y, chance to be the ball) per candidate."""
     frames = sorted(seen)
-    clues = _clues([seen[n] for n in frames], np.searchsorted(cuts, frames, side="right"), width / 1920)
+    clues = _clues([seen[n] for n in frames], np.searchsorted(cuts, frames, side="right"), width / 1920, RATE / rate)
     return {
         n: np.column_stack([seen[n].ball[:, :2], 1 / (1 + np.exp(-(c @ WEIGHTS + OFFSET)))]) for n, c in zip(frames, clues)
     }
 
 
-def _clues(seen: list[Seen], shot: np.ndarray, scale: float) -> list[np.ndarray]:
-    chain, speed, still = _chains(seen, shot, scale)
+def _clues(seen: list[Seen], shot: np.ndarray, scale: float, apart: float) -> list[np.ndarray]:
+    chain, speed, still = _chains(seen, shot, scale, apart)
     clues = []
     for i, one in enumerate(seen):
         n, score = len(one.ball), one.ball[:, 2:]
@@ -97,10 +98,11 @@ def _near_people(one: Seen):
     return np.where(inside, down, np.inf).min(1), inside.any(1), away.min(1), above
 
 
-def _chains(seen: list[Seen], shot: np.ndarray, scale: float):
+def _chains(seen: list[Seen], shot: np.ndarray, scale: float, apart: float):
     """Is there something at the same steady speed in the frames around? A ball leaves a trail, a white sock does not.
 
     Per candidate: how much of the best trail is there (0 to 1), its speed, and the same for something that lies still.
+    `apart` is the time between two pictures, in frames at RATE.
     """
     count = len(seen)
     xy = np.full((count, TOP, 2), np.inf, np.float32)
@@ -138,7 +140,7 @@ def _chains(seen: list[Seen], shot: np.ndarray, scale: float):
             guess += [(around[d][0] - now[:, None]) / d for d in range(-START, START + 1) if d]
             guess = np.concatenate(guess, 1)
             pace = np.hypot(guess[..., 0], guess[..., 1])
-            guess = np.where((pace < FASTEST)[..., None], guess, 0)
+            guess = np.where((pace < FASTEST * apart)[..., None], guess, 0)
             total = np.zeros(guess.shape[:2], np.float32)
             for d, (places, strength) in around.items():
                 want = now[:, None] + guess * d
@@ -148,7 +150,7 @@ def _chains(seen: list[Seen], shot: np.ndarray, scale: float):
             best = total.argmax(1)
             row = np.arange(len(here))
             chain[here, k] = np.where(used, total[row, best], 0)
-            speed[here, k] = np.where(used, np.hypot(*guess[row, best].T), 0)
+            speed[here, k] = np.where(used, np.hypot(*guess[row, best].T) / apart, 0)
             still[here, k] = np.where(used, total[:, 0], 0)
 
     with ThreadPoolExecutor() as threads:

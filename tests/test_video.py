@@ -433,3 +433,40 @@ print(n)
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
     assert (done.returncode, done.stdout, done.stderr) == (0, "59\n", "")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("slow, start", [(100, 4), (400, 20)])
+def test_a_start_after_a_slower_part_without_ffprobe(tmp_path, monkeypatch, slow, start):
+    """The pictures came from seconds later than was asked for. A start after 10 seconds is jumped to."""
+    uneven = tmp_path / "uneven.mp4"
+    source = ["-f", "lavfi", "-i", f"testsrc=s=64x36:r=25:d={slow / 25 + 8}"]
+    slower = f"setpts='if(lt(N,{slow}),2*N,N+{slow})/25/TB'"
+    subprocess.run(["ffmpeg", "-v", "error", *source, "-vf", slower, "-fps_mode", "vfr", "-enc_time_base", "1/25", uneven], check=True)
+    monkeypatch.setattr("soccer_vision.video.shutil.which", lambda _: None)
+    with pytest.raises(ValueError, match="frame rate"):
+        list(open_clip(uneven, start, 1).frames())
+
+
+def test_a_lower_picture_with_sound_is_better_than_none(tmp_path, monkeypatch):
+    import yt_dlp
+
+    asked = []
+    monkeypatch.setattr("soccer_vision.video.shutil.which", lambda _: "ffmpeg")
+
+    class Fake(yt_dlp.YoutubeDL):
+        def extract_info(self, url, download=True, **more):
+            asked.append(self.params)
+            return {"id": "x", "title": "goal", "ext": "mp4"}
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Fake)
+    download("https://example.org/x", tmp_path)
+    monkeypatch.undo()
+    options = {"format": asked[0]["format"], "format_sort": asked[0]["format_sort"], "quiet": True, "simulate": True}
+    for height, chosen in (720, "2"), (360, "1"):  # players in 360 lines are too small
+        formats = [
+            {"format_id": "2", "url": "https://example.org/2", "ext": "mp4", "vcodec": "avc1.64", "acodec": "mp4a.40", "height": height},
+            {"format_id": "1", "url": "https://example.org/1", "ext": "mp4", "vcodec": "avc1.64", "acodec": "none", "height": 1080},
+        ]
+        one = {"id": "x", "title": "goal", "extractor": "x", "formats": formats}
+        assert yt_dlp.YoutubeDL(options).process_ie_result(one, download=False)["format_id"] == chosen

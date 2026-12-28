@@ -54,26 +54,27 @@ class Clip:
         cap = cv2.VideoCapture(self.path)
         try:
             # near the beginning a jump in a recording from TV can land seconds away and not say so
-            begin = self.start if self.start > JUMP_S * self.fps else 0
+            begin, clock = self.start if self.start > JUMP_S * self.fps else 0, None
             if begin:
+                if cap.grab():  # the first picture says how the times in this file begin
+                    clock = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
                 cap.set(cv2.CAP_PROP_POS_FRAMES, self.start)
                 if round(cap.get(cv2.CAP_PROP_POS_FRAMES)) != self.start:
                     # some files cannot jump there: read on from the beginning
                     cap.release()
-                    cap, begin = cv2.VideoCapture(self.path), 0
-            clock = None
+                    cap, begin, clock = cv2.VideoCapture(self.path), 0, None
             for n in range(begin, self.stop):
                 if not cap.grab():
                     # the length in the file is often a few frames too long, but not this much
                     if (self.stop - n) / self.fps > END_SLACK_S:
                         raise ValueError(f"{self.path} cannot be read past {n / self.fps:.1f} s. {REPAIR}")
                     return
+                now_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                ahead_s = now_s - n / self.fps
+                # 0 is said of a frame without a time, as some AVI files have
+                if clock is None and (now_s or n == 0):
+                    clock = ahead_s
                 if n >= max(first, self.start) and (n - self.start) % (self.step * every) == 0:
-                    now_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
-                    ahead_s = now_s - n / self.fps
-                    # 0 is said of a frame without a time, as some AVI files have
-                    if clock is None and (now_s or n == 0):
-                        clock = ahead_s
                     if now_s and abs(ahead_s - clock) > CLOCK_SLACK_S:
                         raise ValueError(f"The frame rate of {self.path} changes along the way. {REPAIR}")
                     ok, frame = cap.retrieve()
@@ -264,7 +265,8 @@ def _fetch(url: str, folder: Path) -> Path:
     video, sort = "bestvideo[height<=1080][vcodec^=avc1]", []
     if shutil.which("ffmpeg"):
         sound = "(bestaudio[ext=mp4]/bestaudio[ext=m4a]/bestaudio[acodec~='^(opus|vorbis)'])"
-        video = f"{video}+{sound}/bestvideo[height<=1080][vcodec~='^(vp0?9|av01|hev1|hvc1)']+{sound}/{video}"
+        joined = "best[height<=1080][height>=720]"  # with sound, and players still large enough
+        video = f"{video}+{sound}/bestvideo[height<=1080][vcodec~='^(vp0?9|av01|hev1|hvc1)']+{sound}/{joined}/{video}"
         # YouTube often cuts off a plain file at 40 MB, but not the same video in segments, which ffmpeg puts right
         sort = ["res", "fps", "+proto"]
     began = []

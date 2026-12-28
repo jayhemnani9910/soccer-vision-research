@@ -65,7 +65,7 @@ These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game
 | People given a place on the pitch | 98% | 98% |
 | Error of that place, middle value | 0.6 m | 0.6 m |
 | Passes reported at the right moment | 51 of 60 | 49 of 60 |
-| ... and for the right team | 37 of 60 | 35 of 60 |
+| ... and for the right team | 41 of 60 | 42 of 60 |
 
 - Clips differ a lot: the ball was found in 39% to 97% of its frames.
 - The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 140 for these 60.
@@ -89,7 +89,7 @@ What it does not do:
 
 ## How it works
 
-1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. A yellow ball is noticed at the start and handled.
+1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. They are left out of close-ups, so the ball is often not marked there. A yellow ball is noticed at the start and handled.
 2. BoT-SORT follows people from frame to frame, starting again at each camera cut.
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
 4. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place.

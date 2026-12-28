@@ -9,6 +9,7 @@ import pytest
 from test_store import result  # noqa: F401
 
 from soccer_vision import cli
+from soccer_vision.store import alone, fcntl
 
 
 def ffmpeg(*args):
@@ -145,3 +146,48 @@ def test_a_clip_that_would_begin_after_its_event(filmed, tmp_path, apart, time, 
     whole = cv2.VideoCapture(str(recording))
     pictures = [whole.read()[1].mean() for _ in range(round((time + 1) * 25))]
     assert abs(light(clip, 0) - pictures[round((time - before) * 25)]) < 1.5
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or fcntl is None, reason="needs ffmpeg and locks")
+def test_clips_do_not_mix_with_another_run(filmed, tmp_path, capsys):
+    ffmpeg("-i", tmp_path / "film.mp4", filmed / "annotated.mp4")
+    with alone(filmed):  # a new analysis, which will replace annotated.mp4
+        assert cli.main(["clips", str(filmed), "--drawn"]) == 1
+        assert "Another run" in capsys.readouterr().err
+        assert cli.main(["clips", str(filmed), "--type", "shot"]) == 0
+    with alone(filmed / "clips"):  # other clips, whose unfinished files have the same names
+        assert cli.main(["clips", str(filmed), "--type", "shot"]) == 1
+        assert "Another run" in capsys.readouterr().err
+    assert cli.main(["clips", str(filmed), "--drawn", "--type", "shot", "-o", str(filmed)]) == 0
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_encoder_is_tried_at_the_size_of_the_video(filmed, monkeypatch):
+    """The one on a graphics card has a smallest size, and the video given with --video can have another size."""
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = '[1920, 1080]' WHERE key = 'size'")
+    tried = []
+    monkeypatch.setattr("soccer_vision.clips.encoder", lambda *size: tried.append(size) or ["-c:v", "libx264"])
+    assert cli.main(["clips", str(filmed), "--type", "shot"]) == 0
+    assert tried == [(320, 180)]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or fcntl is None, reason="needs ffmpeg and locks")
+def test_no_drawn_clips_while_a_new_result_is_drawn(filmed, capsys):
+    """annotated.mp4 is gone at that time, and it is not because of --no-video."""
+    with alone(filmed):
+        assert cli.main(["clips", str(filmed), "--drawn"]) == 1
+    assert "Another run" in capsys.readouterr().err
+    assert not (filmed / "clips").exists()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_clips_of_something_that_is_no_video(filmed, capsys):
+    (filmed / "annotated.mp4").write_text("no video")
+    assert cli.main(["clips", str(filmed), "--drawn"]) == 1
+    assert "as a video" in capsys.readouterr().err
+
+
+def test_clips_that_cannot_be_cut_leave_no_folder(result):  # noqa: F811
+    assert cli.main(["clips", str(result)]) == 1
+    assert not (result / "clips").exists()

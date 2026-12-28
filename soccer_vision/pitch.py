@@ -85,7 +85,10 @@ class PitchFinder:
         """The camera fit, or None when the markings do not fix the camera."""
         fit = FramebyFrameCalib(iwidth=width, iheight=height, denormalize=True)
         fit.update(points, lines)
-        found = fit.heuristic_voting(refine_lines=True)
+        try:
+            found = fit.heuristic_voting(refine_lines=True)
+        except cv2.error:  # points that lie so that they fix nothing
+            return None
         if found is None or not found["rep_err"] <= MAX_ERROR_PX * width / 1920:
             return None
         matrix = _ground_matrix(found["cam_params"])

@@ -198,6 +198,17 @@ def test_files_that_are_not_ours_are_left_alone(video, tmp_path, no_models, caps
     assert not file.exists()
 
 
+@pytest.mark.parametrize("table", ["CREATE TABLE roster (name)", "CREATE TABLE info AS SELECT 'size' AS key, 3 AS value"])
+def test_a_database_of_another_program_is_left_alone(video, tmp_path, no_models, capsys, table):
+    with sqlite3.connect(tmp_path / "match.db") as db:
+        db.execute(table)
+    (tmp_path / "annotated.mp4").write_text("mine")
+    before = (tmp_path / "match.db").read_bytes()
+    assert main(["analyze", str(video), "-o", str(tmp_path), "--no-video", "--device", "cpu"]) == 1
+    assert "use another output folder" in capsys.readouterr().err
+    assert (tmp_path / "match.db").read_bytes() == before and (tmp_path / "annotated.mp4").read_text() == "mine"
+
+
 @pytest.mark.skipif(fcntl is None, reason="cannot lock here")
 def test_no_export_while_a_new_result_is_made(video, tmp_path, no_models, capsys):
     analyze.analyze(str(video), tmp_path, device="cpu")
@@ -207,6 +218,15 @@ def test_no_export_while_a_new_result_is_made(video, tmp_path, no_models, capsys
             assert "Another run is writing" in capsys.readouterr().err
         assert main(["export", str(tmp_path), "-o", str(tmp_path / "other")]) == 0
     assert main(["export", str(tmp_path)]) == 0
+
+
+@pytest.mark.skipif(fcntl is None, reason="cannot lock here")
+def test_two_exports_into_one_folder(video, tmp_path, no_models, capsys):
+    analyze.analyze(str(video), tmp_path / "out", device="cpu")
+    with alone(tmp_path / "tables"):
+        assert main(["export", str(tmp_path / "out"), "-o", str(tmp_path / "tables")]) == 1
+    assert "Another run is writing" in capsys.readouterr().err
+    assert main(["export", str(tmp_path / "out"), "-o", str(tmp_path / "out")]) == 0
 
 
 def test_an_export_without_a_result_says_so(tmp_path, capsys):

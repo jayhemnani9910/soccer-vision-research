@@ -138,6 +138,18 @@ def alone(folder: Path) -> Iterator[None]:
         os.close(held)
 
 
+def is_result(file: Path) -> bool:
+    """Whether this is a match.db of ours. Other programs may use that name too."""
+    try:
+        db = open_result(file)
+        try:
+            return "frames_with_ball" in read_info(db)
+        finally:
+            db.close()
+    except (sqlite3.Error, ValueError, TypeError):
+        return False
+
+
 def open_result(folder: str | Path) -> sqlite3.Connection:
     """The saved analysis in a folder (or the match.db file itself), read-only."""
     path = Path(folder)

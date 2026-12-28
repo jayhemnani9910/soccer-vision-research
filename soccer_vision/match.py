@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from .ball import BallPath, ball_path
+from .ball import LEAST, BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
 from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours, split_by_shirt, taken_for_referees, team_colours
@@ -19,6 +19,11 @@ if TYPE_CHECKING:  # spot.py loads torch, which showing a saved result does not 
 
 OUTSIDE = 4.0  # metres beyond the lines; people who stay further out are staff or crowd
 FAR_OUTSIDE = 10.0  # a single position further out than this is a mistake
+SPARE = 1.0  # a ball that lies still this far outside the lines is a spare one; none was in play in 16 labelled clips
+STILL_M = 1.0  # in half a second
+AT_FEET = 2.0  # metres; the camera can be placed a little wrong, so a ball by a player, a corner flag or in the goal stays
+AT_FLAG = 3.5
+GOAL = np.array([2.5, 4.5])  # metres behind the line and to each side
 SMOOTH_S = 0.24  # to each side; on labelled clips steps faster than anyone runs went from 5.7% to 0.7%
 MIN_TRACK_S = 0.4  # shorter tracks are mostly false boxes
 NEAR = 0.6  # the ball is at someone's feet within this many of their own heights
@@ -85,7 +90,6 @@ def assemble(
     moves: dict[int, np.ndarray] = {},
 ) -> Match:
     cameras = fill_between(steady(fits, cuts), clip, cuts, moves)
-    ball = ball_path(candidates, clip.width, clip.fps, clip.step, cuts)
     colours = team_colours(people, clip.fps)
     if len(people) and colours is not None:
         people, team = split_by_shirt(people, colours, clip.rate)
@@ -105,6 +109,7 @@ def assemble(
         colours = shown_colours(people, team, colours)
     ends = Ends(people, place, role, team, colours, cuts, clip.fps)
     team = _keeper_teams(people, place, role, team, ends)
+    ball = ball_path(_without_spare_balls(candidates, cameras, people, place, clip, cuts), clip.width, clip.fps, clip.step, cuts)
     # a ball in the air is seen against ground further away, often outside the pitch
     ball_place = _inside(locate(ball.frame, ball.xy, cameras), OUTSIDE)
     place = _smooth(people, _inside(place, FAR_OUTSIDE), clip)
@@ -127,6 +132,33 @@ def locate(frame: np.ndarray, pixels: np.ndarray, cameras: dict[int, np.ndarray]
         if n in cameras:
             place[rows] = to_pitch(cameras[n], pixels[rows])
     return place
+
+
+def _without_spare_balls(candidates, cameras, people, places, clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:
+    """Many grounds have spare balls all around the pitch, and they look exactly like the ball."""
+    place = {n: to_pitch(cameras[n], found[:, :2]) for n, found in candidates.items() if n in cameras and len(found)}
+    half, near, kept = round(clip.rate / 2) * clip.step, 2 * clip.step, dict(candidates)
+    rows_at, corner = rows_by(people.frame), np.array([LENGTH / 2, WIDTH / 2])
+    for n, here in place.items():
+        spare = (np.abs(here) > [LENGTH / 2 + SPARE, WIDTH / 2 + SPARE]).any(axis=1)
+        if not spare.any():
+            continue
+        spare &= np.linalg.norm(np.abs(here) - corner, axis=1) > AT_FLAG
+        spare &= (np.abs(here) - [LENGTH / 2, 0] > GOAL).any(axis=1)
+        feet = places[rows_at.get(n, [])]
+        spare &= ~(np.linalg.norm(here[:, None] - feet, axis=2) < AT_FEET).any(axis=1)
+        sides = 0
+        for middle in (n - half, n + half):
+            if not spare.any() or bisect.bisect_right(cuts, middle) != bisect.bisect_right(cuts, n):
+                continue
+            there = [place[m] for m in range(middle - near, middle + near + 1, clip.step) if m in place]
+            if there:
+                sides += 1
+                spare &= (np.linalg.norm(here[:, None] - np.concatenate(there), axis=2) < STILL_M).any(axis=1)
+        # with nothing else in view it may be the ball after all
+        if sides and (candidates[n][~spare, 2] >= LEAST).any():
+            kept[n] = candidates[n][~spare]
+    return kept
 
 
 def _inside(place: np.ndarray, margin: float) -> np.ndarray:

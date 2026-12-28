@@ -228,5 +228,5 @@ def download(url: str, folder: Path) -> Path:
                     print(f"The download broke off, trying again in {WAIT_S} seconds", flush=True)
                     time.sleep(WAIT_S)
         except yt_dlp.utils.DownloadError as e:
-            raise ValueError(f"Cannot download {url}: {e}") from None
+            raise ValueError(f"Cannot download {url}: {e}\nIf you can get the video another way, give the file instead") from None
         return Path(ydl.prepare_filename(info))

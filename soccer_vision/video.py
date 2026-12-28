@@ -173,6 +173,7 @@ def download(url: str, folder: Path) -> Path:
         "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
         # no sound is needed, and separate video streams go above 720p without merging
         "format": "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]/best[height<=1080]/best",
+        "http_chunk_size": 10 << 20,  # YouTube refuses the rest of some videos when asked for all at once
         "noplaylist": True,
         "restrictfilenames": True,
     }
@@ -191,7 +192,7 @@ def download(url: str, folder: Path) -> Path:
                     info = ydl.extract_info(url, download=True)
                     break
                 except yt_dlp.utils.DownloadError:
-                    # YouTube breaks off now and then; asked anew, it goes on from there
+                    # asked again, it goes on with what is already there
                     if not left:
                         raise
                     time.sleep(WAIT_S)

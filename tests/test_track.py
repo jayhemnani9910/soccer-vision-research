@@ -64,6 +64,40 @@ def test_a_shaky_close_up_is_one_shot():
     random = np.random.default_rng(0)
     calm, other, *shaky = (np.repeat(random.integers(0, 255, (90, 160, 1), np.uint8), 3, axis=2) for _ in range(14))
     frames = [calm] * 5 + [other] * 5 + shaky + [shaky[-1]] * 5 + [calm]
-    is_cut = CutFinder()
+    is_cut = CutFinder(25)
     # a plain cut, the one to the shaky shot, and one after it all calmed down
     assert [n for n, frame in enumerate(frames) if is_cut(frame)] == [5, 10, 27]
+
+
+def scene(seed, colour):
+    """A picture with detail in it, mostly of one colour."""
+    detail = np.random.default_rng(seed).integers(0, 60, (90, 160, 1), np.uint8)
+    return np.uint8(detail + np.array(colour))
+
+
+def cuts_in(frames):
+    is_cut = CutFinder(25)
+    return [n for n, frame in enumerate(frames) if is_cut(frame)]
+
+
+def test_a_cut_out_of_a_shaky_close_up():
+    """Every frame changes a lot, but only the cut changes the colours."""
+    shaky = [scene(n, (0, 0, 190)) for n in range(10)]
+    # nothing comes before the very first change, so that one counts too
+    assert cuts_in([*shaky, *[scene(99, (0, 120, 0))] * 5]) == [1, 10]
+
+
+def test_a_logo_wiped_in_around_a_replay():
+    live, logo, replay = scene(1, (0, 120, 0)), scene(2, (190, 40, 0)), scene(3, (0, 60, 190))
+
+    def wipe(a, b):
+        return [np.hstack([b[:, : 10 * k], a[:, 10 * k :]]) for k in range(1, 17)]
+
+    cuts = cuts_in([live] * 20 + wipe(live, logo) + [logo] * 15 + wipe(logo, replay) + [replay] * 20)
+    assert len(cuts) == 2
+    assert 20 < cuts[0] < 40 and 51 < cuts[1] < 71
+
+
+def test_the_camera_adapting_to_shade_is_not_a_cut():
+    picture = scene(1, (60, 150, 90))
+    assert cuts_in([np.uint8(picture * light) for light in np.linspace(1, 0.45, 25)]) == []

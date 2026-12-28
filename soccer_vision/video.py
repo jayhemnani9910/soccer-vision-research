@@ -169,7 +169,9 @@ def download(url: str, folder: Path) -> Path:
     """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
     import yt_dlp
 
+    began = []
     options = {
+        "progress_hooks": [lambda _: began.append(True)],
         "outtmpl": str(folder / "%(title).80B.%(id)s.%(ext)s"),
         # no sound is needed, and separate video streams go above 720p without merging
         "format": "bestvideo[height<=1080][vcodec^=avc1]/bestvideo[height<=1080]/best[height<=1080]/best",
@@ -192,9 +194,10 @@ def download(url: str, folder: Path) -> Path:
                     info = ydl.extract_info(url, download=True)
                     break
                 except yt_dlp.utils.DownloadError:
-                    # asked again, it goes on with what is already there
-                    if not left:
+                    # asked again, it goes on with what is already there; one that never began will not
+                    if not left or not began:
                         raise
+                    print(f"The download broke off, trying again in {WAIT_S} seconds", flush=True)
                     time.sleep(WAIT_S)
         except yt_dlp.utils.DownloadError as e:
             raise ValueError(f"Cannot download {url}: {e}") from None

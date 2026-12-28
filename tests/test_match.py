@@ -5,7 +5,7 @@ import pytest
 from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
 
 from soccer_vision.ground import Fit, fill_between, steady, to_pitch
-from soccer_vision.match import _kicker, _smooth, assemble, crowded_share, frames_at_ball
+from soccer_vision.match import Ends, _kicker, _smooth, assemble, crowded_share, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, split_by_shirt, team_colours
@@ -407,3 +407,42 @@ def test_a_referee_who_comes_near_the_goal_does_not_replace_the_goalkeeper(clip,
     at_goal = match.people.track[np.abs(match.place[:, 0] + 50) < 1][0]
     assert (match.role[at_goal], match.team[at_goal]) == (GOALKEEPER, 0)
     assert (match.role == GOALKEEPER).sum() == 1
+
+
+def test_a_goalkeeper_in_front_of_a_team_mate_on_the_line(clip, fits):
+    red = [person(i, -40 + 3 * i, 5 * i - 15, RED) for i in range(6)]
+    white = [person(10 + i, -25 + 3 * i, 5 * i - 12, WHITE) for i in range(6)]
+    match = assemble(clip, people(*red, *white, person(20, -49, 0, YELLOW), person(6, -52, 1, RED)), [], {}, fits, [])
+    keeper, mate = number_at(match, -49, 0), number_at(match, -52, 1)
+    assert match.role[[keeper, mate]].tolist() == [GOALKEEPER, PLAYER]
+    assert match.team[[keeper, mate]].tolist() == [0, 0]
+
+
+def test_a_player_taken_for_a_goalkeeper_far_from_the_goal(clip, fits, squad):
+    far = people(person(50, 2, 20, RED, role=GOALKEEPER))
+    both = People(*(np.concatenate([getattr(squad, f), getattr(far, f)]) for f in squad.__dataclass_fields__))
+    match = assemble(clip, both, [], {}, fits, [])
+    player = number_at(match, 2, 20)
+    assert (match.role[player], match.team[player]) == (PLAYER, 0)
+
+
+def goalkeepers(*seen, cuts):
+    """What `Ends` learns from goalkeepers, each (first frame, shirt, side), 100 frames long."""
+    rows = [person(i, 51 * side, 0, shirt, GOALKEEPER, range(n, n + 100)) for i, (n, shirt, side) in enumerate(seen)]
+    found = people(*rows)
+    place = (found.feet - [960, 540]) / 16
+    return found, place, np.full(len(seen), GOALKEEPER), np.full(len(seen), -1), np.array([RED, WHITE]), cuts, 5.0
+
+
+def test_goalkeepers_shirts_that_say_nothing_for_sure(monkeypatch):
+    lime, cuts = [215.0, 100, 185], [100, 200, 300, 400, 500, 600]
+    left = {n: 1.0 for n in range(700)}  # red defends the left goal
+    monkeypatch.setattr("soccer_vision.match._sides", lambda *_: (np.array(list(left)), np.array(list(left.values()))))
+    plain = [(0, YELLOW, -1), (100, YELLOW, -1), (200, BLACK, 1), (300, BLACK, 1)]
+    assert Ends(*goalkeepers(*plain, cuts=cuts)).keepers == {0: 0, 1: 0, 2: 0, 3: 0}
+    # two alike are one group, and the other group is a stranger who stood on the side of the first
+    alike = [(0, YELLOW, -1), (100, YELLOW, -1), (200, YELLOW, -1), (300, YELLOW, -1), (400, lime, 1), (500, BLACK, -1)]
+    assert Ends(*goalkeepers(*alike, (600, BLACK, -1), cuts=cuts)).keepers == {}
+    # a shot does not confirm itself, so one camera shot of the whole match says nothing
+    assert Ends(*goalkeepers(plain[0], plain[2], cuts=cuts)).keepers == {}
+    assert Ends(*goalkeepers(*plain, cuts=[])).keepers == {}

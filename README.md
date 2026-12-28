@@ -82,13 +82,14 @@ Measure it yourself with `evaluation/score.py`.
 
 Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots; whether each one really was a shot has not been checked. A replay can show up as a second shot.
 
+Highlights work too. In four videos of 3 to 4 minutes, two from La Liga and two from the Bundesliga, all 35 shots listed have the right team. Two of the four were used to correct mistakes, the other two were right at once.
+
 Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were at a moment tagged by hand, while 312 were played. `--quick` did as well there. In low sun, white shirts seen from their shaded side are sometimes put in the darker team; `show` warns when a team often has more than 11 people.
 
 What it does not do:
 
 - No names and no shirt numbers. A player number is one track, and a player who leaves the picture comes back with a new number.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
-- Highlights work too: in four videos of 3 to 4 minutes, two from La Liga and two from the Bundesliga, all 35 shots listed have the right team. Two of the four were used to correct mistakes, the other two were right at once.
 - Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, 60 shots were listed and one of them was a replay.
 - Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
 - Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.

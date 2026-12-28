@@ -29,10 +29,11 @@ CLOSEST = 0.5  # a goalkeeper is the person closest to the goal at least this sh
 CLOSEST_ALIKE = 0.8  # or this share, for this many seconds, when the shirt looks like a team's
 ALIKE_S = 2.0
 EVER_CLOSEST = 0.1  # in 16 labelled clips goalkeepers were closest 0.2 of the time and more, referees never
+AT_GOAL = 9.0  # metres from the middle of the goal; in the same clips no referee stayed this near
 SAME_SHIRT = 8.0  # Lab distance between two looks at one shirt; 3 was measured
 KEEPERS_APART = 40.0  # Lab distance between the shirts of the two goalkeepers
 SAME_KEEPER = 25.0  # closer than this to one of them; then 98% and more were right in two whole matches
-KEEPERS_SURE = 0.75  # and how the players stand must agree with their shirts this often
+KEEPERS_SURE = 0.75  # and for each of the two, how the players stand must agree with the shirt this often
 SIDE_WINDOW_S = 120  # teams change ends at half-time, so only look this far around
 ONE_HALF = 15.0  # metres; with the people in view this far to one side, a shot is at the goal there
 WIDE_PEOPLE = 6  # with fewer people in view it is a close-up, where events cannot be told
@@ -173,7 +174,7 @@ def _odd_roles(people, place, role, odd, rate):
             continue
         away = np.median(from_goal[rows])
         if role[t] == GOALKEEPER and away > NO_KEEPER:
-            role[t] = REFEREE
+            role[t] = REFEREE if odd[t] else PLAYER
             continue
         near = away < KEEPER_ZONE
         share = closest[rows].mean() if near else 0
@@ -181,13 +182,14 @@ def _odd_roles(people, place, role, odd, rate):
         # the detector knows referees well, so it takes more to overrule that
         sure = share >= CLOSEST and (lasting or role[t] != REFEREE) if odd[t] else share >= CLOSEST_ALIKE and lasting
         if sure or (near and odd[t] and role[t] == PLAYER):
-            keepers.append((odd[t] and share > EVER_CLOSEST, closest[rows].sum(), t, rows))
+            alone = share > EVER_CLOSEST or away < AT_GOAL
+            keepers.append((odd[t] and alone, closest[rows].sum(), t, rows))
         elif odd[t] and role[t] == PLAYER:
             role[t] = REFEREE
             if away <= NO_KEEPER:
                 strays.append((t, rows))
     # one goalkeeper at each end: first by a shirt of their own, then by who is closest to the goal
-    # most of the time. A referee has such a shirt too, but is never the closest
+    # most of the time. A referee has such a shirt too, but is never the closest nor right by the goal
     taken, shirts = {-1: set(), 1: set()}, {-1: [], 1: []}
     for _, _, t, rows in sorted(keepers, key=lambda k: k[:2], reverse=True):
         frames = set(people.frame[rows].tolist())
@@ -311,15 +313,22 @@ class Ends:
         if np.linalg.norm(np.subtract(*found.cluster_centers_)) < KEEPERS_APART:
             return {}
         sure = off < SAME_KEEPER
-        # how often either pairing of shirts and teams is right
-        told = sure & (vote >= 0)
-        right = np.average(found.labels_[told] == vote[told], weights=count[told]) if told.any() else 0.5
-        if abs(right - 0.5) < KEEPERS_SURE - 0.5:
-            return {}
-        owner = found.labels_ if right > 0.5 else 1 - found.labels_
-        votes = np.zeros((shot.max() + 1, 2))
-        np.add.at(votes, (shot[sure], np.where(at_left, owner, 1 - owner)[sure]), count[sure])
-        return {n: int(v.argmax()) for n, v in enumerate(votes) if v[0] != v[1]}
+        told, agrees = sure & (vote >= 0), found.labels_ == vote
+        answers = {}
+        for n in np.unique(shot[sure]):
+            # which shirt goes with which team is asked of the other shots: this one may be the one read wrong
+            others = [told & (shot != n) & (found.labels_ == k) for k in (0, 1)]
+            if not all(rows.any() for rows in others):
+                continue
+            right = np.array([np.average(agrees[rows], weights=count[rows]) for rows in others])
+            if not ((right >= KEEPERS_SURE).all() or (right <= 1 - KEEPERS_SURE).all()):
+                continue
+            here = sure & (shot == n)
+            owner = found.labels_[here] if right[0] > 0.5 else 1 - found.labels_[here]
+            votes = np.bincount(np.where(at_left[here], owner, 1 - owner), count[here], minlength=2)
+            if votes[0] != votes[1]:
+                answers[int(n)] = int(votes.argmax())
+        return answers
 
 
 def _keeper_teams(people, place, role, team, ends):

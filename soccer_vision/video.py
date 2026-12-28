@@ -125,6 +125,9 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
     if shown and "N/A" not in shown and 0 < missing_s <= END_SLACK_S + max(0, first_picture_s(path)):
         total = len(shown)  # the length in the file is that of the sound, which starts earlier or ends later
     start = round(start_s * fps)
+    joined_s = _joined_s(shown, fps)
+    if joined_s is not None and (duration_s is None or start_s + duration_s > joined_s):
+        raise ValueError(f"{path} is joined from several recordings, and its clock starts again after {joined_s:.1f} s. {REPAIR}")
     stop = total if duration_s is None else min(total, start + round(duration_s * fps))
     if start >= stop:
         raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
@@ -143,6 +146,16 @@ def _times(path: str | Path) -> tuple[list[str], int]:
     frames = [line.split(",")[:2] for line in lines if "," in line]
     shown = [time for time, flags in frames if "D" not in flags]
     return shown, len(frames) - len(shown)
+
+
+def _joined_s(times: list[str], fps: float) -> float | None:
+    """When the clock of a file first falls back, as at the seam of two recordings: the length in the file is then only
+    that of the longest one."""
+    times = np.array([time for time in times if time != "N/A"], float)
+    latest = np.maximum.accumulate(times)
+    # frames are stored a little out of order, up to 16 of them
+    back = np.flatnonzero(latest - times > max(CLOCK_SLACK_S, 17 / fps))
+    return latest[back[0]] - times[: back[0]].min() + 1 / fps if len(back) else None
 
 
 def _check_times(path: str | Path, times: list[str], fps: float, total: int, start: int, stop: int) -> None:

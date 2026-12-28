@@ -1,5 +1,6 @@
 """Fit a camera to the pitch markings with PnLCalib."""
 
+from contextlib import closing
 from itertools import islice
 
 import cv2
@@ -129,9 +130,9 @@ def find_pitch(clip: Clip, finder: PitchFinder) -> dict[int, Fit]:
     every = max(1, round(EVERY_S * clip.rate))
 
     def seen():
-        frames = ahead(clip.frames(every))
-        while batch := list(islice(frames, BATCH)):
-            yield from zip([n for n, _ in batch], finder.markings([image for _, image in batch]))
+        with closing(ahead(clip.frames(every))) as frames:
+            while batch := list(islice(frames, BATCH)):
+                yield from zip([n for n, _ in batch], finder.markings([image for _, image in batch]))
 
     # the models and the maths overlap: one needs the graphics card, the other the processor
     fits = {n: finder.fit(*found, clip.width, clip.height) for n, found in with_progress(ahead(seen()), clip)}

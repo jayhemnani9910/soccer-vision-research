@@ -4,11 +4,15 @@ import subprocess
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
 
+from soccer_vision.detect import detect
+from soccer_vision.motion import Motion
+from soccer_vision.pitch import find_pitch
 from soccer_vision.track import CutFinder
 from soccer_vision.video import ahead, download, is_link, open_clip, with_progress
 
@@ -367,3 +371,16 @@ def test_the_sound_is_fetched_too(tmp_path, monkeypatch, picture, sound, chosen)
     info = yt_dlp.YoutubeDL(options).process_ie_result({"id": "x", "title": "goal", "extractor": "x", "formats": formats}, download=False)
     assert info["format_id"] == chosen
     assert asked[0]["merge_output_format"] == "mp4"
+
+
+def test_a_model_that_fails_leaves_no_thread_behind(video):
+    """Python crashed at the end when one was still reading the video, after the message was shown."""
+    def fails(*_):
+        raise RuntimeError("out of memory")
+
+    clip = open_clip(video)
+    before = set(threading.enumerate())
+    for work in lambda: list(detect(clip, fails, Motion())), lambda: find_pitch(clip, SimpleNamespace(markings=fails)):
+        with pytest.raises(RuntimeError, match="out of memory") as caught:
+            work()
+        assert set(threading.enumerate()) == before, caught

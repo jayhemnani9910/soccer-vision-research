@@ -192,6 +192,21 @@ def test_sound_that_starts_after_the_picture(tmp_path, kind, start):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("start", [0, 12, 20])
+def test_sound_that_starts_long_after_the_picture(tmp_path, start):
+    """Sound from second 14 on, with a beep in second 22. ffmpeg does not look that far for it by itself."""
+    film = tmp_path / "film.ts"
+    beep = "aevalsrc='if(between(t,8,8.2),0.8*sin(6283*t),0)':d=12:s=48000"
+    pictures = ["-f", "lavfi", "-i", "testsrc=s=640x360:r=25:d=26", "-itsoffset", "14", "-f", "lavfi", "-i", beep]
+    subprocess.run(["ffmpeg", "-v", "error", *pictures, "-pix_fmt", "yuv420p", "-preset", "ultrafast", film], check=True)
+    nobody = People(*(np.zeros((0, *shape)) for shape in [(), (), (4,), (), (), (3,)]))
+    draw(assemble(open_clip(film, start), nobody, [], {}, {}, []), tmp_path / "drawn.mp4")
+    played = ["-af", "aresample=async=1:first_pts=0", "-ac", "1", "-f", "f32le", "-"]  # with the silence before it
+    sound = subprocess.run(["ffmpeg", "-v", "error", "-i", tmp_path / "drawn.mp4", *played], capture_output=True, check=True).stdout
+    assert abs(np.argmax(np.abs(np.frombuffer(sound, np.float32)) > 0.3) / 48000 - (22 - start)) < 0.1
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_sound_that_cannot_be_written_is_left_out(video, tmp_path):
     film = tmp_path / "film.mov"
     command = ["ffmpeg", "-v", "error", "-i", str(video), "-f", "lavfi", "-i", "anullsrc=cl=mono:d=3"]

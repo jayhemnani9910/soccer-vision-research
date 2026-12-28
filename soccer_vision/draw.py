@@ -15,7 +15,7 @@ from .ground import LENGTH, WIDTH
 from .store import team_name
 from .teams import REFEREE
 from .track import rows_by
-from .video import Clip, ahead, first_picture_s, with_progress
+from .video import LOOK_FAR, Clip, ahead, first_picture_s, with_progress
 
 GREY, WHITE, YELLOW, BLACK = (150, 150, 150), (255, 255, 255), (0, 230, 255), (0, 0, 0)
 EVENT_S = 1.5  # how long an event stays on screen
@@ -142,7 +142,8 @@ def _sound(clip: Clip) -> list[str]:
     length = (clip.stop - clip.start) / clip.fps  # ffmpeg counts the wait in
     if wait >= length:
         return []
-    sound = ["-itsoffset", f"{wait:.3f}", "-ss", f"{start + wait:.3f}", "-t", f"{length:.3f}", "-i", clip.path]
+    sound = ["-dts_delta_threshold", f"{wait + 10:.3f}"]  # ffmpeg closes a gap of more than 10 seconds
+    sound += [*LOOK_FAR, "-itsoffset", f"{wait:.3f}", "-ss", f"{start + wait:.3f}", "-t", f"{length:.3f}", "-i", clip.path]
     return sound if sound_works(sound) else []
 
 

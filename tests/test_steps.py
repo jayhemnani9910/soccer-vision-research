@@ -143,7 +143,9 @@ def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, l
     assert [word for word in ("Quick", "wide") if any(word in note for note in notes)] == said
 
 
-def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, monkeypatch):
+@pytest.fixture
+def no_models(monkeypatch):
+    """An analysis that finds nothing, but goes all the way."""
     def missing(*_, **__):
         raise weights.DownloadError("no network")
 
@@ -155,10 +157,32 @@ def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, monkeyp
         "find_ball_colour": lambda *_: None, "PitchFinder": lambda *_: None, "find_pitch": lambda *_: {},
     }.items():
         monkeypatch.setattr(analyze, name, work)
+
+
+def test_a_model_that_cannot_be_fetched_is_done_without(video, tmp_path, no_models):
     _, saved = analyze.analyze(str(video), tmp_path / "out", device="cpu")
     info = read_info(open_result(saved))
     assert sum("no network" in note for note in info["notes"]) == 4
     assert info["models"].keys() == {"detector", "pitch-points", "pitch-lines"}
+
+
+def test_only_files_of_an_earlier_result_are_taken_away(video, tmp_path, no_models):
+    ours, table = tmp_path / "annotated.mp4", tmp_path / "csv" / "events.csv"
+    table.parent.mkdir()
+    for left in (True, False):  # the first time there is no result yet that they could belong to
+        ours.write_text("mine")
+        table.write_text("mine")
+        assert main(["analyze", str(video), "-o", str(tmp_path), "--no-video", "--device", "cpu"]) == 0
+        assert (ours.exists(), table.exists()) == (left, left)
+
+
+def test_no_export_while_a_new_result_is_made(video, tmp_path, no_models, capsys):
+    analyze.analyze(str(video), tmp_path, device="cpu")
+    with alone(tmp_path):
+        assert main(["export", str(tmp_path)]) == 1
+        assert "Another run is writing" in capsys.readouterr().err
+        assert main(["export", str(tmp_path), "-o", str(tmp_path / "other")]) == 0
+    assert main(["export", str(tmp_path)]) == 0
 
 
 def test_a_broken_download_leaves_nothing_behind(monkeypatch, tmp_path):

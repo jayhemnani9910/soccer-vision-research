@@ -15,7 +15,7 @@ from .numbers import NumberReader, read_numbers
 from .pick import weigh
 from .pitch import PitchFinder, find_pitch
 from .spot import HOP, QUICK_HOP, Spotter
-from .store import ANNOTATED, EXPORTED, save
+from .store import ANNOTATED, EXPORTED, FILE, save
 from .track import Tracker
 from .video import Clip, ahead, check_source, download, is_link, open_clip
 from .weights import WEIGHTS, DownloadError, fetch
@@ -176,9 +176,10 @@ def analyze(
         notes.append(f"Teams are unsure: one of them has more than 11 people in {crowded:.0%} of frames. Low sun, or people beside the pitch, can cause this")
     if not fits:
         notes.append("No positions in metres: the pitch markings could not be matched")
+    replaced = (out / FILE).exists()
     path = save(match, source, out, notes, unused)
-    # these belong to the result that was just replaced
-    (out / ANNOTATED).unlink(missing_ok=True)
-    for table in EXPORTED:
-        (out / "csv" / f"{table}.csv").unlink(missing_ok=True)
+    if replaced:  # without an earlier result these files are not ours
+        (out / ANNOTATED).unlink(missing_ok=True)
+        for table in EXPORTED:
+            (out / "csv" / f"{table}.csv").unlink(missing_ok=True)
     return match, path

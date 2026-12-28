@@ -47,22 +47,26 @@ class Clip:
         Everything before `first` is read as well: in a file with lost frames a jump lands on another picture."""
         cap = cv2.VideoCapture(self.path)
         try:
+            begin = self.start
             if self.start:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, self.start)
                 if round(cap.get(cv2.CAP_PROP_POS_FRAMES)) != self.start:
-                    raise ValueError(f"Cannot jump to {self.start / self.fps:.1f} s in {self.path}. {REPAIR}")
+                    # some files cannot jump there, as recordings from TV: read on from the beginning
+                    cap.release()
+                    cap, begin = cv2.VideoCapture(self.path), 0
             clock = None
-            for n in range(self.start, self.stop):
+            for n in range(begin, self.stop):
                 if not cap.grab():
                     # the length in the file is often a few frames too long, but not this much
                     if (self.stop - n) / self.fps > END_SLACK_S:
                         raise ValueError(f"{self.path} cannot be read past {n / self.fps:.1f} s. {REPAIR}")
                     return
-                if n >= first and (n - self.start) % (self.step * every) == 0:
+                if n >= max(first, self.start) and (n - self.start) % (self.step * every) == 0:
                     now_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
                     ahead_s = now_s - n / self.fps
-                    clock = ahead_s if clock is None else clock
                     # 0 is said of a frame without a time, as some AVI files have
+                    if clock is None and (now_s or n == 0):
+                        clock = ahead_s
                     if now_s and abs(ahead_s - clock) > CLOCK_SLACK_S:
                         raise ValueError(f"The frame rate of {self.path} changes along the way. {REPAIR}")
                     ok, frame = cap.retrieve()
@@ -107,22 +111,31 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
         raise ValueError(f"{path} reports {fps} frames per second, which cannot be right")
     if total <= 0:
         raise ValueError(f"{path} does not say how long it is; re-encode it with ffmpeg first")
+    shown, hidden = _times(path)
+    total = min(total, len(shown)) if hidden else total
     start = round(start_s * fps)
     stop = total if duration_s is None else min(total, start + round(duration_s * fps))
     if start >= stop:
         raise ValueError(f"Nothing to read: the video is {total / fps:.1f} s long")
-    _check_times(path, fps, total, start, stop)
+    _check_times(path, shown, fps, total, start, stop)
     height, width = first.shape[:2]
     return Clip(str(path), width, height, fps, start, stop, max(1, round(fps / rate)))
 
 
-def _check_times(path: str | Path, fps: float, total: int, start: int, stop: int) -> None:
-    """Refuse a video that `frames` would refuse too, but maybe only an hour into a match."""
+def _times(path: str | Path) -> tuple[list[str], int]:
+    """The times of the frames that are shown, and how many are in the file but never shown: when a video was
+    trimmed without encoding it again, it still holds some of what comes before."""
     if not shutil.which("ffprobe"):
-        return
-    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0"]
-    shown = subprocess.run([*command, str(Path(path).resolve())], capture_output=True, text=True).stdout
-    times = [line.rstrip(",") for line in shown.split()]
+        return [], 0
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"]
+    lines = subprocess.run([*command, str(Path(path).resolve())], capture_output=True, text=True).stdout.split()
+    frames = [line.split(",")[:2] for line in lines if "," in line]
+    shown = [time for time, flags in frames if "D" not in flags]
+    return shown, len(frames) - len(shown)
+
+
+def _check_times(path: str | Path, times: list[str], fps: float, total: int, start: int, stop: int) -> None:
+    """Refuse a video that `frames` would refuse too, but maybe only an hour into a match."""
     # some files have no times, or a packet for each half of a frame: then it is left to `frames`
     if not times or "N/A" in times or len(times) > total + max(5, 0.01 * total):
         return

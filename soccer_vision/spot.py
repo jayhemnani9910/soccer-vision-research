@@ -100,7 +100,7 @@ class Spotter:
     @torch.inference_mode()
     def _run(self, images: torch.Tensor) -> np.ndarray:
         x = (images.to(self.device).permute(0, 3, 1, 2).float() / 255 - self.mean) / self.std
-        with torch.autocast("cuda", enabled=self.device != "cpu"):
+        with torch.autocast("cuda", enabled=self.device.startswith("cuda")):
             classes, offsets = self.net(x[None])
         classes = classes[0].float().softmax(-1).cpu().numpy()
         # each frame points at the moment of the event it sees

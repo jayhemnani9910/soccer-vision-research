@@ -72,7 +72,7 @@ class PitchFinder:
         x = torch.from_numpy(np.stack(small)).to(self.device).permute(0, 3, 1, 2)
         if self.fast and len(x) < BATCH:
             x = torch.cat([x, x[-1:].expand(BATCH - len(x), -1, -1, -1)])
-        with torch.autocast("cuda", enabled=self.device != "cpu"):
+        with torch.autocast("cuda", enabled=self.device.startswith("cuda")):
             points, lines = self.points(x.float() / 255), self.lines(x.float() / 255)
         points, lines = points[: len(images), :-1].float(), lines[: len(images), :-1].float()
         points = _centre(points, get_keypoints_from_heatmap_batch_maxpool(points))

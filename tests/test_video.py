@@ -219,3 +219,39 @@ def test_an_avi_that_gives_no_time_for_some_frames(tmp_path):
     command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=20", "-c:v", "mpeg4", "-bf", "2"]
     subprocess.run([*command, str(path)], check=True)
     assert len(list(open_clip(path).frames())) >= 498
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_start_in_a_tv_recording_that_cannot_be_jumped_to(tmp_path):
+    path = tmp_path / "tv.ts"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=6", "-c:v", "libx264", "-g", "50"]
+    subprocess.run([*command, "-pix_fmt", "yuv420p", str(path)], check=True)
+    whole, late = dict(open_clip(path).frames()), dict(open_clip(path, 0.4).frames())
+    assert list(late) == [n for n in whole if n >= 10]
+    assert all(np.array_equal(late[n], whole[n]) for n in (10, 11, 100))
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_video_trimmed_without_encoding_it_again(tmp_path):
+    """The file still holds the 5 seconds before the cut, which no player shows."""
+    whole, trimmed = tmp_path / "whole.mp4", tmp_path / "trimmed.mp4"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=16", "-c:v", "libx264", "-g", "250"]
+    subprocess.run([*command, "-pix_fmt", "yuv420p", str(whole)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-ss", "5", "-i", str(whole), "-c", "copy", str(trimmed)], check=True)
+    clip = open_clip(trimmed)
+    assert abs(clip.stop - 275) <= 2 and abs(len(list(clip.frames())) - 275) <= 2
+
+
+def test_cuts_are_found_when_opencv_writes_into_the_pictures(video, monkeypatch):
+    """OpenCV 5.0 does."""
+    real = cv2.phaseCorrelate
+
+    def spoil(a, b, window):
+        found = real(a.copy(), b.copy(), window)
+        a *= 0.4
+        b *= 0.4
+        return found
+
+    monkeypatch.setattr(cv2, "phaseCorrelate", spoil)
+    is_cut = CutFinder(25)
+    assert [n for n, image in open_clip(video).frames() if is_cut(image)] == [50]

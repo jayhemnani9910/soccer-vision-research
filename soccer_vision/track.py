@@ -75,14 +75,18 @@ class CutFinder:
         if len(self.before) < self.before.maxlen or _other_colours(old_colours, new_colours) < SLOW_CUT:
             return False
         # when the camera adapts to sun or shade all colours change, but the picture stays where it was
-        return cv2.phaseCorrelate(old, new, self.window)[1] < CUT_ALIGN
+        return self._align(old, new) < CUT_ALIGN
+
+    def _align(self, a: np.ndarray, b: np.ndarray) -> float:
+        # copies, as OpenCV 5.0 writes into the pictures it is given
+        return cv2.phaseCorrelate(a.copy(), b.copy(), self.window)[1]
 
     def _jumps(self, last: np.ndarray) -> bool:
         change, shaking = np.abs(self.last - last).mean(), max(self.shaking)
         self.shaking.append(0.0)
         if change < CUT_CHANGE / CUT_JUMP:  # too little to matter, now or for the next frames
             return False
-        _, align = cv2.phaseCorrelate(last, self.last, self.window)
+        align = self._align(last, self.last)
         if align < PAN_ALIGN:
             self.shaking[-1] = change
         if align >= CUT_ALIGN or change < CUT_CHANGE:

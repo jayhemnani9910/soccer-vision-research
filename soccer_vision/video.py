@@ -291,8 +291,8 @@ def _fetch(url: str, folder: Path) -> Path:
                 raise ValueError(f"{url} is not one video: give the link of a single video")
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                 raise ValueError(f"{url} is a live stream: wait until it has ended")
-            if info.get("extractor_key") == "Generic":
-                # only named after the file: match.mp4 of another link would be taken for this one, or go on where that one stopped
+            if info.get("extractor_key") in ("Generic", "HTML5MediaEmbed"):
+                # only named after the file or the page: match.mp4 of another link would be taken for this one, or go on where that one stopped
                 ydl.params["outtmpl"]["default"] = str(folder / f"%(title).80B.{hashlib.sha256(url.encode()).hexdigest()[:8]}.%(ext)s")
             for left in reversed(range(TRIES)):
                 try:

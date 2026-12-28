@@ -15,7 +15,7 @@ from .numbers import NumberReader, read_numbers
 from .pick import weigh
 from .pitch import PitchFinder, find_pitch
 from .spot import HOP, QUICK_HOP, Spotter
-from .store import ANNOTATED, EXPORTED, FILE, save
+from .store import ANNOTATED, EXPORTED, FILE, is_result, save
 from .track import Tracker
 from .video import Clip, ahead, check_source, download, is_link, open_clip
 from .weights import WEIGHTS, DownloadError, fetch
@@ -129,7 +129,10 @@ def analyze(
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     files = [out / ANNOTATED, *(out / "csv" / f"{table}.csv" for table in EXPORTED)]
-    if not (out / FILE).exists():
+    if (out / FILE).exists():
+        if not is_result(out / FILE):
+            raise ValueError(f"{out / FILE} is there, but it is not a result of this tool: use another output folder")
+    else:
         for file in files:  # they would be overwritten, or taken for those of this video
             if file.exists() and file != Path(source).resolve():
                 raise ValueError(f"{file} is there, but no result that it could belong to: use another output folder")

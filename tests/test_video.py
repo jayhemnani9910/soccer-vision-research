@@ -219,3 +219,59 @@ def test_an_avi_that_gives_no_time_for_some_frames(tmp_path):
     command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=20", "-c:v", "mpeg4", "-bf", "2"]
     subprocess.run([*command, str(path)], check=True)
     assert len(list(open_clip(path).frames())) >= 498
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_start_in_a_tv_recording_that_cannot_be_jumped_to(tmp_path):
+    path = tmp_path / "tv.ts"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=6", "-c:v", "libx264", "-g", "50"]
+    subprocess.run([*command, "-pix_fmt", "yuv420p", str(path)], check=True)
+    whole, late = dict(open_clip(path).frames()), dict(open_clip(path, 0.4).frames())
+    assert list(late) == [n for n in whole if n >= 10]
+    assert all(np.array_equal(late[n], whole[n]) for n in (10, 11, 100))
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_video_trimmed_without_encoding_it_again(tmp_path):
+    """The file still holds the 5 seconds before the cut, which no player shows."""
+    whole, trimmed = tmp_path / "whole.mp4", tmp_path / "trimmed.mp4"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=16", "-c:v", "libx264", "-g", "250"]
+    subprocess.run([*command, "-pix_fmt", "yuv420p", str(whole)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-ss", "5", "-i", str(whole), "-c", "copy", str(trimmed)], check=True)
+    clip = open_clip(trimmed)
+    assert abs(clip.stop - 275) <= 2 and abs(len(list(clip.frames())) - 275) <= 2
+
+
+def test_the_cut_finder_survives_an_opencv_that_writes_into_the_pictures(monkeypatch):
+    """OpenCV 5.0 does."""
+
+    def spoil(a, b, window):
+        a *= 0
+        b *= 0
+        return (0, 0), 0.9
+
+    monkeypatch.setattr(cv2, "phaseCorrelate", spoil)
+    is_cut = CutFinder(25)
+    for light in (40, 200):
+        is_cut(np.full((90, 160, 3), light, np.uint8))
+    assert is_cut.last.mean() == 200
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("kind", ["ts", "mkv"])
+def test_sound_that_starts_long_before_the_picture(tmp_path, kind):
+    """These files only say how long the sound and the picture are together."""
+    path = tmp_path / f"early.{kind}"
+    command = ["ffmpeg", "-v", "error", "-itsoffset", "3", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=6"]
+    command += ["-f", "lavfi", "-i", "sine=d=9", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)]
+    subprocess.run(command, check=True)
+    assert len(list(open_clip(path).frames())) == 150
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_start_at_the_second_frame_of_a_tv_recording(tmp_path):
+    path = tmp_path / "tv.ts"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=6", "-c:v", "libx264", "-g", "50"]
+    subprocess.run([*command, "-pix_fmt", "yuv420p", str(path)], check=True)
+    whole, late = dict(open_clip(path).frames()), dict(open_clip(path, 0.04).frames())
+    assert np.array_equal(late[1], whole[1]) and np.array_equal(late[100], whole[100])

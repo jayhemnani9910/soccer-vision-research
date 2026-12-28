@@ -132,7 +132,8 @@ def score(folder: Path, result: Path) -> dict:
     kicks = db.execute(f"SELECT time, team FROM events WHERE event IN ({', '.join('?' * len(PASSES))})", PASSES).fetchall()
     apart = np.abs(np.subtract.outer([t for t, _ in passes], [t for t, _ in kicks])).reshape(len(passes), len(kicks))
     # one reported kick can only be one of the passes
-    matched = [(i, j) for i, j in zip(*linear_sum_assignment(np.minimum(apart, 9 * PASS_S))) if apart[i, j] <= PASS_S]
+    worth = np.where(apart <= PASS_S, 1000 - apart, 0)
+    matched = [(i, j) for i, j in zip(*linear_sum_assignment(-worth)) if apart[i, j] <= PASS_S]
     return {
         "people_recall": share(len(pairs), sum(map(len, people.values()))),
         "people_precision": share(len(pairs), sum(map(len, found.values()))),

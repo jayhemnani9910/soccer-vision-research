@@ -98,3 +98,32 @@ def test_a_clip_without_a_picture_is_an_error(filmed, tmp_path, capsys):
     assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "0.5", "--after", "1"]) == 1
     assert "could not write" in capsys.readouterr().err
     assert not list((filmed / "clips").iterdir())
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_video_that_was_moved_or_swapped(filmed, tmp_path, capsys):
+    film = tmp_path / "film.mp4"
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = ? WHERE key = 'bytes'", [json.dumps(film.stat().st_size)])
+    moved = film.rename(tmp_path / "moved.mp4")
+    assert cli.main(["clips", str(filmed)]) == 1
+    assert "say where it is with --video" in capsys.readouterr().err
+    assert cli.main(["clips", str(filmed), "--type", "shot", "--video", str(moved)]) == 0
+    ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=8", film)  # another match under the old name
+    assert cli.main(["clips", str(filmed)]) == 1
+    assert "not the video that was analysed" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_clips_with_the_rings(filmed, tmp_path, capsys):
+    """annotated.mp4 starts where the analysis started, here after one second."""
+    assert cli.main(["clips", str(filmed), "--drawn"]) == 1
+    assert "without --no-video" in capsys.readouterr().err
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = '1.0' WHERE key = 'from_s'")
+    ffmpeg("-ss", 1, "-i", tmp_path / "film.mp4", filmed / "annotated.mp4")
+    assert cli.main(["clips", str(filmed), "--drawn", "--before", "3", "--after", "1"]) == 0
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.endswith("-drawn.mp4") and "000m02.00s-pass-A" in first
+    for path, at_event, frame in (first, 25, 50), (second, 75, 150):
+        assert abs(light(path, at_event) - light(tmp_path / "film.mp4", frame)) < 1.5

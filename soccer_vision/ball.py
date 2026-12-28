@@ -8,7 +8,7 @@ LINK_S = 0.6  # a path may bridge a hole this long
 SPEED = 1.2  # fastest believable move, in frame widths per second (camera moves included)
 JUMP_COST = 0.5  # full-speed moves cost this much score
 HOLE_COST = 0.06  # per frame without a candidate
-NEW_PATH_COST = 3.0  # starting somewhere else needs this much evidence
+NEW_PATH_COST = 3.0  # starting somewhere else in the same shot needs this much evidence, at 25 frames a second
 LEAST = 0.02  # candidates less likely than this are not looked at
 SHOWN = 0.15  # mean score over a second below which the path is only a guess and is left out
 
@@ -33,13 +33,17 @@ def ball_path(candidates: dict[int, np.ndarray], width: int, fps: float, step: i
     linked_on = np.zeros(len(p), bool)  # False where the path starts anew, somewhere else
     best, best_at = 0.0, -1  # best finished path among earlier frames
     waiting, waiting_at = 0.0, -1  # the same, including the current frame
+    earlier, earlier_at = 0.0, -1  # the same, up to the last cut: there every path ends, so a new one costs nothing
     first = 0
     for i, (n, x, y, s) in enumerate(p):
         if i and n != p[i - 1, 0]:
             best, best_at = waiting, waiting_at
+            if shot[i] != shot[i - 1]:
+                earlier, earlier_at = waiting, waiting_at
         while n - p[first, 0] > LINK_S * fps:
             first += 1
-        value, source = max(0.0, best - NEW_PATH_COST), best_at if best > NEW_PATH_COST else -1
+        cost = NEW_PATH_COST * min(1, fps / step / 25)
+        value, source = (best - cost, best_at) if best - cost > earlier else (earlier, earlier_at)
         j = np.arange(first, i)
         j = j[(p[j, 0] < n) & (shot[j] == shot[i])]
         if len(j):

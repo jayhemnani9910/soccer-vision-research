@@ -59,3 +59,11 @@ def test_evidence_is_weighed_within_the_shot():
     assert path(weak, cuts=[50]).frame.tolist() == list(range(50))
     # half a second of ball in a long empty stretch is a guess
     assert len(path({n: [(500, 500, 0.3)] if 40 <= n < 48 else [] for n in range(100)}).frame) == 0
+
+
+def test_a_short_shot_after_a_cut_keeps_its_ball():
+    """Too little evidence to jump there within a shot, but after a cut there is nothing to jump from."""
+    candidates = {n: np.array([[100.0 + n, 100, 0.9]]) for n in range(50)}
+    candidates |= {n: np.array([[900.0, 500, 0.4]]) for n in range(50, 57)}
+    assert ball_path(candidates, 1920, 25, 1, [50]).frame.max() == 56
+    assert ball_path(candidates, 1920, 25, 1, []).frame.max() == 49

@@ -255,3 +255,23 @@ def test_the_cut_finder_survives_an_opencv_that_writes_into_the_pictures(monkeyp
     for light in (40, 200):
         is_cut(np.full((90, 160, 3), light, np.uint8))
     assert is_cut.last.mean() == 200
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("kind", ["ts", "mkv"])
+def test_sound_that_starts_long_before_the_picture(tmp_path, kind):
+    """These files only say how long the sound and the picture are together."""
+    path = tmp_path / f"early.{kind}"
+    command = ["ffmpeg", "-v", "error", "-itsoffset", "3", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=6"]
+    command += ["-f", "lavfi", "-i", "sine=d=9", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)]
+    subprocess.run(command, check=True)
+    assert len(list(open_clip(path).frames())) == 150
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_start_at_the_second_frame_of_a_tv_recording(tmp_path):
+    path = tmp_path / "tv.ts"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=6", "-c:v", "libx264", "-g", "50"]
+    subprocess.run([*command, "-pix_fmt", "yuv420p", str(path)], check=True)
+    whole, late = dict(open_clip(path).frames()), dict(open_clip(path, 0.04).frames())
+    assert np.array_equal(late[1], whole[1]) and np.array_equal(late[100], whole[100])

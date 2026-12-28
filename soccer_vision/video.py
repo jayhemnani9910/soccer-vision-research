@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 END_SLACK_S = 1.0
+JUMP_S = 10  # a start before this is read up to, not jumped to
 CLOCK_SLACK_S = 0.5
 TRIES = 4  # for a download
 WAIT_S = 5
@@ -48,11 +49,12 @@ class Clip:
         Everything before `first` is read as well: in a file with lost frames a jump lands on another picture."""
         cap = cv2.VideoCapture(self.path)
         try:
-            begin = self.start
-            if self.start:
+            # near the beginning a jump in a recording from TV can land seconds away and not say so
+            begin = self.start if self.start > JUMP_S * self.fps else 0
+            if begin:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, self.start)
                 if round(cap.get(cv2.CAP_PROP_POS_FRAMES)) != self.start:
-                    # some files cannot jump there, as recordings from TV: read on from the beginning
+                    # some files cannot jump there: read on from the beginning
                     cap.release()
                     cap, begin = cv2.VideoCapture(self.path), 0
             clock = None
@@ -114,6 +116,9 @@ def open_clip(path: str | Path, start_s: float = 0, duration_s: float | None = N
         raise ValueError(f"{path} does not say how long it is; re-encode it with ffmpeg first")
     shown, hidden = _times(path)
     total = min(total, len(shown)) if hidden else total
+    missing_s = (total - len(shown)) / fps
+    if shown and "N/A" not in shown and END_SLACK_S < missing_s <= END_SLACK_S + first_picture_s(path):
+        total = len(shown)  # the length in the file is that of the sound, which starts earlier
     start = round(start_s * fps)
     stop = total if duration_s is None else min(total, start + round(duration_s * fps))
     if start >= stop:
@@ -151,7 +156,7 @@ def _check_times(path: str | Path, times: list[str], fps: float, total: int, sta
 def first_picture_s(path: str | Path) -> float:
     """ffmpeg counts from where the file starts, we count from the first picture, and sound can start earlier."""
     command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time:format=start_time", "-of", "json"]
-    starts = json.loads(subprocess.run([*command, str(path)], capture_output=True, check=True).stdout)
+    starts = json.loads(subprocess.run([*command, str(Path(path).resolve())], capture_output=True, check=True).stdout)
     return float(starts["streams"][0].get("start_time", 0)) - float(starts["format"].get("start_time", 0))
 
 
@@ -221,7 +226,7 @@ def download(url: str, folder: Path) -> Path:
     """Fetch a video link into `folder`, at most 1080p. The models gain nothing from 4K."""
     import yt_dlp
 
-    # separate video streams go above 720p; ffmpeg joins them with the sound, which only `clips` uses. Only as mp4:
+    # separate video streams go above 720p; ffmpeg joins them with the sound, for the annotated video and `clips`. Only as mp4:
     # other files do not say how long the picture is when the sound is longer
     video, sort = "bestvideo[height<=1080][vcodec^=avc1]", []
     if shutil.which("ffmpeg"):

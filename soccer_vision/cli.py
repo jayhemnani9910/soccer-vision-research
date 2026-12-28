@@ -147,8 +147,9 @@ def parser() -> argparse.ArgumentParser:
     p = commands.add_parser("clips", parents=[which], help="cut the events out of the video, one file each")
     p.add_argument("--before", type=float, default=6, metavar="S", help="seconds before the event (default: 6)")
     p.add_argument("--after", type=float, default=4, metavar="S", help="seconds after it (default: 4)")
-    p.add_argument("--drawn", action="store_true", help="cut them out of annotated.mp4, with the rings and the pitch map")
-    p.add_argument("--video", help="where the video is now, if it was moved")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--drawn", action="store_true", help="cut them out of annotated.mp4, with the rings and the pitch map")
+    source.add_argument("--video", help="where the video is now, if it was moved")
     p.add_argument("-o", "--out", help="folder for the clips (default: clips inside the results folder)")
     p.set_defaults(run=_clips)
 

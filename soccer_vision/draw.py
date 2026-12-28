@@ -125,8 +125,13 @@ def _sound(clip: Clip) -> list[str]:
         return []
     start = clip.start / clip.fps + first_picture_s(clip.path)
     sound = ["-ss", f"{max(0, start):.3f}", "-t", f"{(clip.stop - clip.start) / clip.fps:.3f}", "-i", clip.path]
-    trial = subprocess.run(["ffmpeg", "-v", "quiet", *sound, "-map", "0:a:0", "-t", "1", "-f", "null", "-"], stdin=subprocess.DEVNULL)
-    return [] if trial.returncode else sound
+    return sound if sound_works(sound) else []
+
+
+def sound_works(source: list[str]) -> bool:
+    """Whether this ffmpeg input has sound that can be read, and written as AAC, which takes only some sets of channels."""
+    trial = ["ffmpeg", "-v", "quiet", *source, "-map", "0:a:0", "-c:a", "aac", "-t", "1", "-f", "null", "-"]
+    return not subprocess.run(trial, stdin=subprocess.DEVNULL).returncode
 
 
 def _drawn(match: Match) -> Iterator[np.ndarray]:

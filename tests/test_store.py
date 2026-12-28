@@ -8,6 +8,7 @@ import pytest
 from conftest import FRAMES
 
 from soccer_vision import cli
+from soccer_vision.clips import cut_clips
 from soccer_vision.draw import draw, team_colours
 from soccer_vision.match import assemble
 from soccer_vision.spot import Hit
@@ -133,3 +134,14 @@ def test_annotated_video_has_the_sound_of_its_part(video, tmp_path):
             continue
         heard = np.frombuffer(subprocess.run(command, capture_output=True, check=True).stdout, np.int16)
         assert abs(np.flatnonzero(np.abs(heard.astype(int)) > 3000)[0] / 8000 - 1) < 0.05
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_sound_that_cannot_be_written_is_left_out(video, tmp_path):
+    film = tmp_path / "film.mov"
+    command = ["ffmpeg", "-v", "error", "-i", str(video), "-f", "lavfi", "-i", "anullsrc=cl=mono:d=3"]
+    subprocess.run([*command, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-ac", "16", str(film)], check=True)
+    draw(assemble(open_clip(film), People(*(np.zeros((0, *shape)) for shape in [(), (), (4,), (), (), (3,)])), [], {}, {}, []), tmp_path / "a.mp4")
+    assert open_clip(tmp_path / "a.mp4").stop == 75
+    event = {"time": 1.0, "team": "A", "player": 1, "event": "pass"}
+    assert len(list(cut_clips(film, (320, 180), [event], tmp_path / "clips", 1, 1))) == 1

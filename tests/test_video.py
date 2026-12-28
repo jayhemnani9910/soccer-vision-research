@@ -323,6 +323,24 @@ def test_sound_that_ends_a_little_later(video, tmp_path):
         open_clip(longer, 3.2)
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("lengths", [(6, 6), (8, 4), (4, 8)])
+def test_recordings_joined_into_one_file(tmp_path, lengths):
+    """Each part of a .ts can start its clock at zero. Only as much as the longest part was read, and nothing said so."""
+    film = tmp_path / "film.ts"
+    with open(film, "wb") as joined:
+        for n, length in enumerate(lengths):
+            part = tmp_path / f"{n}.ts"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=s=160x96:r=25:d={length}", "-pix_fmt", "yuv420p", part], check=True)
+            joined.write(part.read_bytes())
+    for start, duration in ((0, None), (1, None), (0, 11), (9, 1)):
+        with pytest.raises(ValueError, match=f"joined .* {lengths[0]}.0 s.*ffmpeg -i"):
+            open_clip(film, start, duration)
+    assert len(list(open_clip(film, 1, 2).frames())) == 50  # all of it before the second part
+    subprocess.run(["ffmpeg", "-v", "error", "-i", film, "-vf", "fps=25", tmp_path / "repaired.mp4"], check=True)
+    assert abs(open_clip(tmp_path / "repaired.mp4").stop - 300) <= 2
+
+
 @pytest.mark.parametrize("page", ["match.mp4", "watch.html"])
 def test_two_links_with_the_same_file_name(tmp_path, page):
     """Direct links are often all called match.mp4, and the pages of a site can share a title. The second gave the video of the first."""

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from .draw import encoder
 
+RUN_UP_S = 12  # in some files, as from a TV recorder, ffmpeg can only start at the next full picture after a time
+
 
 def cut_clips(video: Path, size: tuple[int, int], events: list, folder: Path, before: float, after: float) -> Iterator[Path]:
     """`events` are rows of the events table. The clips have the sound of the video, if it has any."""
@@ -27,7 +29,9 @@ def cut_clips(video: Path, size: tuple[int, int], events: list, folder: Path, be
         path = folder / f"{name}.mp4"
         start = max(0, e["time"] - before)
         part = path.with_name("part." + path.name)
-        command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{start + late:.3f}", "-i", str(video), "-t", f"{e['time'] + after - start:.3f}"]
+        jump = max(0, start + late - RUN_UP_S)
+        command = ["ffmpeg", "-v", "error", "-abort_on", "empty_output", "-y", "-ss", f"{jump:.3f}", "-i", str(video)]
+        command += ["-ss", f"{start + late - jump:.3f}", "-t", f"{e['time'] + after - start:.3f}"]
         command += ["-map", "0:v:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *codec, "-pix_fmt", "yuv420p"]
         command += ["-c:a", "aac", "-movflags", "+faststart", str(part)]
         if subprocess.run(command, stdin=subprocess.DEVNULL).returncode:

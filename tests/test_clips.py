@@ -127,3 +127,20 @@ def test_clips_with_the_rings(filmed, tmp_path, capsys):
     assert first.endswith("-drawn.mp4") and "000m02.00s-pass-A" in first
     for path, at_event, frame in (first, 25, 50), (second, 75, 150):
         assert abs(light(path, at_event) - light(tmp_path / "film.mp4", frame)) < 1.5
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_clip_that_would_begin_after_its_event(filmed, tmp_path):
+    """With 20 seconds between full pictures the clip began at the next one, and nothing was said."""
+    recording = tmp_path / "recording.ts"
+    source = ["-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=60,geq=lum='16+3*T':cb=128:cr=128"]
+    ffmpeg(*source, "-c:v", "libx264", "-g", 500, "-keyint_min", 500, "-sc_threshold", 0, recording)
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = ? WHERE key = 'video'", [json.dumps(str(recording))])
+        db.execute("UPDATE events SET time = 39.52 WHERE event = 'shot'")
+    assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "1", "--after", "1"]) == 0
+    clip = next((filmed / "clips").iterdir())
+    assert cv2.VideoCapture(str(clip)).get(cv2.CAP_PROP_FRAME_COUNT) == 50
+    whole = cv2.VideoCapture(str(recording))
+    pictures = [whole.read()[1].mean() for _ in range(1100)]
+    assert abs(light(clip, 0) - pictures[963]) < 1.5

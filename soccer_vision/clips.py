@@ -9,7 +9,9 @@ import cv2
 from .draw import encoder, sound_works
 from .video import first_picture_s
 
-RUN_UP_S = 12  # in some files, as from a TV recorder, ffmpeg can only start at the next full picture after a time
+# in some files, as from a TV recorder, ffmpeg can only start at the next full picture after a time: start this much earlier
+RUN_UP_S = 12, 120  # the second when the clip came out short
+SHORT_S = 0.5
 
 
 def cut_clips(
@@ -26,6 +28,7 @@ def cut_clips(
     late = first_picture_s(video) - skipped
     sound = ["-map", "0:a:0", "-c:a", "aac"] if sound_works(["-i", str(video)]) else []
     folder.mkdir(parents=True, exist_ok=True)
+    end = _length(video) + skipped
     for e in events:
         minutes, seconds = divmod(e["time"], 60)
         who = f"{e['team'] or ''}{e['player'] or ''}"
@@ -33,13 +36,22 @@ def cut_clips(
         path = folder / f"{name}.mp4"
         start = max(skipped, e["time"] - before)
         part = path.with_name("part." + path.name)
-        jump = max(0, start + late - RUN_UP_S)
-        command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{jump:.3f}", "-i", str(video)]
-        command += ["-ss", f"{start + late - jump:.3f}", "-t", f"{e['time'] + after - start:.3f}"]
-        command += ["-map", "0:v:0", *sound, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *codec, "-pix_fmt", "yuv420p"]
-        command += ["-movflags", "+faststart", str(part)]
-        # without a full picture to start from, ffmpeg writes a clip of nothing but sound and is content
-        if subprocess.run(command, stdin=subprocess.DEVNULL).returncode or not cv2.VideoCapture(str(part)).grab():
-            part.unlink(missing_ok=True)
-            raise RuntimeError(f"ffmpeg could not write {path}")
+        for run_up in RUN_UP_S:
+            jump = max(0, start + late - run_up)
+            command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{jump:.3f}", "-i", str(video)]
+            command += ["-ss", f"{start + late - jump:.3f}", "-t", f"{e['time'] + after - start:.3f}"]
+            command += ["-map", "0:v:0", *sound, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", *codec, "-pix_fmt", "yuv420p"]
+            command += ["-movflags", "+faststart", str(part)]
+            # without a full picture to start from, ffmpeg writes a clip of nothing but sound and is content
+            if subprocess.run(command, stdin=subprocess.DEVNULL).returncode or not cv2.VideoCapture(str(part)).grab():
+                part.unlink(missing_ok=True)
+                raise RuntimeError(f"ffmpeg could not write {path}")
+            if _length(part) >= min(e["time"] + after, end) - start - SHORT_S:
+                break
         yield part.replace(path)
+
+
+def _length(video: Path) -> float:
+    """Seconds of picture, as far as the file knows."""
+    cap = cv2.VideoCapture(str(video))
+    return max(0.0, cap.get(cv2.CAP_PROP_FRAME_COUNT)) / (cap.get(cv2.CAP_PROP_FPS) or 25)

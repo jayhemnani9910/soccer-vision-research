@@ -11,7 +11,7 @@ from soccer_vision.analyze import Steps
 from soccer_vision.detect import FrameBoxes
 from soccer_vision.draw import draw
 from soccer_vision.pick import Seen
-from soccer_vision.store import open_result, read_info
+from soccer_vision.store import alone, open_result, read_info
 from soccer_vision.track import Tracker
 from soccer_vision.video import open_clip
 
@@ -155,3 +155,18 @@ def test_a_broken_download_leaves_nothing_behind(monkeypatch, tmp_path):
     with pytest.raises(weights.DownloadError, match="Could not download"):
         weights.fetch("small-ball")
     assert not list(tmp_path.iterdir())
+
+
+def test_two_runs_into_one_folder(tmp_path):
+    with alone(tmp_path / "out"):
+        with pytest.raises(ValueError, match="Another run is writing"):
+            with alone(tmp_path / "out"):
+                pass
+    with alone(tmp_path / "out"):  # free again
+        pass
+
+
+def test_quick_and_normal_do_not_share_a_step(video, tmp_path):
+    clip = open_clip(video)
+    assert Steps(tmp_path / "s", clip, quick=True).run("events", lambda: "quick") == "quick"
+    assert Steps(tmp_path / "s", clip).run("events", lambda: "normal") == "normal"

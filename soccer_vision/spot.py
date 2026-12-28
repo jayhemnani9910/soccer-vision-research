@@ -1,6 +1,5 @@
 """Find passes, shots and other ball actions with a ready-made T-DEED network."""
 
-import importlib.util
 from collections import deque
 from dataclasses import dataclass
 
@@ -30,10 +29,10 @@ class Hit:
 
 
 def _gate_shift():
-    spec = importlib.util.spec_from_file_location("tdeed_gsf", fetch("gate-shift"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module._GSF
+    # not imported: that would run a cached copy next to the file, which nobody checked
+    path, names = fetch("gate-shift"), {"__name__": "tdeed_gsf"}
+    exec(compile(path.read_bytes(), str(path), "exec"), names)
+    return names["_GSF"]
 
 
 class Spotter:

@@ -14,13 +14,14 @@ def clock(seconds: float) -> str:
 def _analyze(args) -> None:
     from .analyze import analyze
     from .draw import draw
-    from .store import ANNOTATED, CLIPS
+    from .store import ANNOTATED, CLIPS, alone
 
     out = Path(args.out)
-    match, path = analyze(args.source, out, args.start, args.duration, args.device, args.quick)
-    if not args.no_video:
-        print("drawing ...", flush=True)
-        draw(match, path.with_name(ANNOTATED))
+    with alone(out):
+        match, path = analyze(args.source, out, args.start, args.duration, args.device, args.quick)
+        if not args.no_video:
+            print("drawing ...", flush=True)
+            draw(match, path.with_name(ANNOTATED))
     print()
     _show(argparse.Namespace(result=path))
     print(f"\nSaved in {out}")

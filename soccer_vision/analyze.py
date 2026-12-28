@@ -74,11 +74,11 @@ def _follow(clip: Clip, detector, steps: "Steps"):
 class Steps:
     """Keeps the result of each slow step on disk, so a run that was stopped can go on where it was."""
 
-    def __init__(self, folder: Path, clip: Clip, without: tuple[str, ...] = ()):
+    def __init__(self, folder: Path, clip: Clip, without: tuple[str, ...] = (), quick: bool = False):
         self.folder = folder
         stat = Path(clip.path).stat()
-        # a saved step only counts for the same video, the same part of it and the same models
-        self.key = (clip, stat.st_size, stat.st_mtime_ns, tuple(w.sha256 for n, w in WEIGHTS.items() if n not in without))
+        # a saved step only counts for the same video, the same part of it, the same models and the same mode
+        self.key = (clip, quick, stat.st_size, stat.st_mtime_ns, tuple(w.sha256 for n, w in WEIGHTS.items() if n not in without))
         folder.mkdir(parents=True, exist_ok=True)
 
     def load(self, name: str):
@@ -143,7 +143,7 @@ def analyze(
             without.append(name)
             notes.append(f"The ball is found less often: {e}")
             print(notes[-1])
-    steps = Steps(out / "steps", clip, tuple(without))
+    steps = Steps(out / "steps", clip, tuple(without), quick)
     frames = len(clip.numbers) if device != "cpu" else 0
     people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)

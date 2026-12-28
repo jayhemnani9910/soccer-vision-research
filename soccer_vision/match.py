@@ -1,7 +1,9 @@
 """Put the separate results together: who is who, where the ball is, and who did what."""
 
 import bisect
+import math
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -297,6 +299,11 @@ class Ends:
     def __init__(self, people: People, place, role, team, colours, cuts: list[int], fps: float):
         self.frames, self.left = _sides(people, place, role, team)
         self.cuts, self.fps, self.keepers = cuts, fps, {}
+        if len(people):
+            # one camera without a cut can run on through half-time
+            edges = [people.frame.min(), *cuts, people.frame.max() + 1]
+            parts = [np.linspace(a, b, max(1, math.ceil((b - a) / (SIDE_WINDOW_S * fps))) + 1)[1:-1] for a, b in pairwise(edges)]
+            self.cuts = sorted([*cuts, *np.concatenate(parts).tolist()])
         self.keepers = self._by_keeper(people, place, role, colours)
 
     def defender(self, n: int, x: float) -> int:

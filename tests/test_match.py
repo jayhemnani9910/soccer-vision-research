@@ -10,6 +10,7 @@ from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, split_by_shirt, team_colours
 from soccer_vision.track import People
+from soccer_vision.video import Clip
 
 
 def number_at(match, x, y):
@@ -486,3 +487,18 @@ def test_a_shot_with_nobody_in_it_has_no_ball(clip, fits, squad):
     balls = {n: np.array([[960, 540, 0.9]]) for n in range(FRAMES)}
     match = assemble(clip, players, [cut], balls, fits, [])
     assert match.ball.frame.tolist() == list(range(cut))
+
+
+def test_one_camera_that_runs_on_through_half_time():
+    """No cut at the break: the longer half must not decide for the other one."""
+    clip = Clip("match", 1920, 1080, 1.0, 0, 1920, 1)
+    first, second = range(1200), range(1200, 1920)
+    rows = []
+    for k, half, side in ((0, first, 1), (100, second, -1)):
+        rows += [person(k + i, side * (-40 + 3 * i), 5 * i - 15, RED, frames=half) for i in range(6)]
+        rows += [person(k + 10 + i, side * (-25 + 3 * i), 5 * i - 12, WHITE, frames=half) for i in range(6)]
+    fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 1920, 4)}
+    balls = {n: np.array([[16 * -40 * (1 if n < 1200 else -1) + 960, 300, 0.8]]) for n in range(1920)}
+    match = assemble(clip, people(*rows), [], balls, fits, [Hit(300.0, "shot", 0.9), Hit(1500.0, "shot", 0.9)])
+    assert [e.goal_x for e in match.events] == [-52.5, 52.5]
+    assert len({e.team for e in match.events}) == 1 and match.colours[match.events[0].team, 0] > 150  # white both times

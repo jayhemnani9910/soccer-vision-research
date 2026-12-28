@@ -41,8 +41,10 @@ class Clip:
     def numbers(self) -> range:
         return range(self.start, self.stop, self.step)
 
-    def frames(self, every: int = 1) -> Iterator[tuple[int, np.ndarray]]:
-        """Yield (frame number, BGR image) for every `every`-th frame that is used."""
+    def frames(self, every: int = 1, first: int = 0) -> Iterator[tuple[int, np.ndarray]]:
+        """Yield (frame number, BGR image) for every `every`-th frame that is used, from frame `first` on.
+
+        Everything before `first` is read as well: in a file with lost frames a jump lands on another picture."""
         cap = cv2.VideoCapture(self.path)
         try:
             if self.start:
@@ -56,10 +58,12 @@ class Clip:
                     if (self.stop - n) / self.fps > END_SLACK_S:
                         raise ValueError(f"{self.path} cannot be read past {n / self.fps:.1f} s. {REPAIR}")
                     return
-                if (n - self.start) % (self.step * every) == 0:
-                    ahead_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000 - n / self.fps
+                if n >= first and (n - self.start) % (self.step * every) == 0:
+                    now_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                    ahead_s = now_s - n / self.fps
                     clock = ahead_s if clock is None else clock
-                    if abs(ahead_s - clock) > CLOCK_SLACK_S:
+                    # 0 is said of a frame without a time, as some AVI files have
+                    if now_s and abs(ahead_s - clock) > CLOCK_SLACK_S:
                         raise ValueError(f"The frame rate of {self.path} changes along the way. {REPAIR}")
                     ok, frame = cap.retrieve()
                     if not ok:

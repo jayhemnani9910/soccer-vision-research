@@ -477,3 +477,12 @@ def test_a_still_ball_in_play_is_kept_when_the_camera_is_placed_a_little_wrong(c
 def test_a_spare_ball_stays_when_nothing_else_can_be_the_ball(clip, fits, squad):
     balls = {n: np.array([[16 * -30 + 960, 16 * -37 + 540, 0.9], [960, 540, 0.001]]) for n in range(FRAMES)}
     assert len(assemble(clip, squad, [], balls, fits, []).ball.frame) == FRAMES
+
+
+def test_a_shot_with_nobody_in_it_has_no_ball(clip, fits, squad):
+    cut = FRAMES // 2
+    seen = squad.frame < cut
+    players = People(*(getattr(squad, f)[seen] for f in squad.__dataclass_fields__))
+    balls = {n: np.array([[960, 540, 0.9]]) for n in range(FRAMES)}
+    match = assemble(clip, players, [cut], balls, fits, [])
+    assert match.ball.frame.tolist() == list(range(cut))

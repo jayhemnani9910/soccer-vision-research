@@ -109,6 +109,7 @@ def assemble(
         colours = shown_colours(people, team, colours)
     ends = Ends(people, place, role, team, colours, cuts, clip.fps)
     team = _keeper_teams(people, place, role, team, ends)
+    candidates = _with_people(candidates, people, cuts)
     ball = ball_path(_without_spare_balls(candidates, cameras, people, place, clip, cuts), clip.width, clip.fps, clip.step, cuts)
     # a ball in the air is seen against ground further away, often outside the pitch
     ball_place = _inside(locate(ball.frame, ball.xy, cameras), OUTSIDE)
@@ -132,6 +133,12 @@ def locate(frame: np.ndarray, pixels: np.ndarray, cameras: dict[int, np.ndarray]
         if n in cameras:
             place[rows] = to_pitch(cameras[n], pixels[rows])
     return place
+
+
+def _with_people(candidates, people, cuts: list[int]) -> dict[int, np.ndarray]:
+    """A shot of the crowd, a coach's face or a title has no ball, only things that look like one."""
+    shots = set(np.searchsorted(cuts, people.frame, side="right").tolist())
+    return {n: found for n, found in candidates.items() if bisect.bisect_right(cuts, n) in shots}
 
 
 def _without_spare_balls(candidates, cameras, people, places, clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:

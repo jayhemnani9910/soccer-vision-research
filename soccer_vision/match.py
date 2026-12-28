@@ -155,7 +155,7 @@ def _with_people(candidates, people, cuts: list[int]) -> dict[int, np.ndarray]:
 def _without_spare_balls(candidates, cameras, people, places, clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:
     """Many grounds have spare balls all around the pitch, and they look exactly like the ball."""
     place = {n: to_pitch(cameras[n], found[:, :2]) for n, found in candidates.items() if n in cameras and len(found)}
-    half, near, kept = round(clip.rate / 2) * clip.step, 2 * clip.step, dict(candidates)
+    half, near, kept = max(1, round(clip.rate / 2)) * clip.step, 2 * clip.step, dict(candidates)
     rows_at, corner = rows_by(people.frame), np.array([LENGTH / 2, WIDTH / 2])
     for n, here in place.items():
         spare = (np.abs(here) > [LENGTH / 2 + SPARE, WIDTH / 2 + SPARE]).any(axis=1)

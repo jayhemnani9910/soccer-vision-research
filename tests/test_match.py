@@ -175,6 +175,9 @@ def test_camera_that_jumps_is_a_wrong_fit(clip, fits, squad):
     assert (np.abs(placed[:, 1]) < 16).all()
     # another shot may come from another camera
     assert steady({0: fits[0], 10: fits[0], 20: fits[0], 100: flipped}, [90]).keys() == {0, 10, 20, 100}
+    # with two there is no telling which is wrong; halfway between them there would be no camera at all
+    assert steady({0: fits[0], 20: flipped, 40: fits[0], 50: fits[0]}, [25]).keys() == {40, 50}
+    assemble(clip, squad, [25], {}, {0: fits[0], 20: flipped, 40: fits[0], 60: fits[0]}, [])
 
 
 def test_only_one_goalkeeper_at_each_end(clip, fits, squad):

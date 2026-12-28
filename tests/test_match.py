@@ -295,3 +295,24 @@ def test_a_shot_is_by_the_team_that_attacks_that_goal(clip, fits, squad):
         assert (event.team, event.player) == (1, player)
     # without the pitch there is only who was nearest
     assert assemble(clip, squad, [], ball_at(-40, -15), {}, [Hit(4.0, "shot", 0.9)]).events[0].team == 0
+
+
+def test_a_goalkeeper_of_unknown_team_can_pass(clip, squad):
+    match = assemble(clip, squad, [], {}, {}, [])
+    match.holder = {**{n: (13, -1) for n in range(80, 97)}, 97: (-1, -1), 98: (4, 0), 99: (4, 0)}
+    assert _kicker(match, 99, True) == (13, -1)
+
+
+def test_in_highlights_the_other_half_does_not_decide_who_shot(clip):
+    """Four seconds of the first half, in which white attacks the left goal, then the second half with the ends changed."""
+    clip = replace(clip, stop=700)
+    first, second = range(100), range(100, 700)
+    rows = people(
+        *(person(i, -46 + 2 * i, 5 * i - 15, RED, frames=first) for i in range(6)),
+        *(person(10 + i, -38 + 2 * i, 5 * i - 12, WHITE, frames=first) for i in range(6)),
+        *(person(20 + i, -46 + 2 * i, 5 * i - 15, WHITE, frames=second) for i in range(6)),
+        *(person(30 + i, -38 + 2 * i, 5 * i - 12, RED, frames=second) for i in range(6)),
+    )
+    fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 700, 20)}
+    match = assemble(clip, rows, [100], ball_at(-38, -12, range(700)), fits, [Hit(2.0, "shot", 0.9), Hit(20.0, "shot", 0.9)])
+    assert [match.colours[e.team, 0] > 150 for e in match.events] == [True, False]  # white, then red

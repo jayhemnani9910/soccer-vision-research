@@ -1,5 +1,6 @@
 """Put the separate results together: who is who, where the ball is, and who did what."""
 
+import bisect
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -290,11 +291,12 @@ def _kicker(match: Match, last: int, is_pass: bool) -> tuple[int, int]:
     ball most in the time before it, as the ball often flies past someone else first."""
     clip = match.clip
     back = [match.holder[m] for m in range(last, last - round(clip.fps * (HELD_S if is_pass else 0.5)), -clip.step) if m in match.holder]
-    teams = [team for _, team in back if team >= 0]
-    if not is_pass or not teams:
+    # someone whose team is not known, mostly a goalkeeper, counts alone
+    sides = [(team, -1 if team >= 0 else player) for player, team in back if team >= 0 or player >= 0]
+    if not is_pass or not sides:
         return back[0] if back else (-1, -1)
-    team = max(teams, key=teams.count)  # the later one when equal
-    return next(((p, t) for p, t in back if t == team and p >= 0), (-1, team))
+    team, alone = max(sides, key=sides.count)  # the later one when equal
+    return next(((p, t) for p, t in back if t == team and p >= 0 and alone in (-1, p)), (-1, team))
 
 
 def _shooter(match: Match, n: int, rows, sides, player: int, team: int) -> tuple[int, int]:
@@ -302,9 +304,12 @@ def _shooter(match: Match, n: int, rows, sides, player: int, team: int) -> tuple
     x = match.place[rows, 0]
     if np.isnan(x).all() or abs(np.nanmean(x)) < ONE_HALF:
         return player, team
-    away = SIDE_WINDOW_S * match.clip.fps
+    away, cuts = SIDE_WINDOW_S * match.clip.fps, [match.clip.start, *match.cuts, match.clip.stop]
     defends = _defender(sides, np.nanmean(x), n - away, n + away)
-    if defends < 0 or team == 1 - defends:
+    # in a video of highlights the minutes around it can be from the other half
+    i = bisect.bisect_right(cuts, n)
+    here = _defender(sides, np.nanmean(x), cuts[i - 1], cuts[i] - 1)
+    if defends < 0 or here == 1 - defends or team == 1 - defends:
         return player, team
     return -1, 1 - defends
 

@@ -43,7 +43,7 @@ YouTube changes often. If a link stops working, update yt-dlp (`pip install -U y
 
 Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so an event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.
 
-You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
+You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow and took 8.1 GB of memory in a test. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
 
 Measured on a laptop with an RTX 3070 (8 GB):
 

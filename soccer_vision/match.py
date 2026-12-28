@@ -1,7 +1,9 @@
 """Put the separate results together: who is who, where the ball is, and who did what."""
 
 import bisect
+import math
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -109,6 +111,7 @@ def assemble(
         colours = shown_colours(people, team, colours)
     ends = Ends(people, place, role, team, colours, cuts, clip.fps)
     team = _keeper_teams(people, place, role, team, ends)
+    candidates = _with_people(candidates, people, cuts)
     ball = ball_path(_without_spare_balls(candidates, cameras, people, place, clip, cuts), clip.width, clip.fps, clip.step, cuts)
     # a ball in the air is seen against ground further away, often outside the pitch
     ball_place = _inside(locate(ball.frame, ball.xy, cameras), OUTSIDE)
@@ -132,6 +135,12 @@ def locate(frame: np.ndarray, pixels: np.ndarray, cameras: dict[int, np.ndarray]
         if n in cameras:
             place[rows] = to_pitch(cameras[n], pixels[rows])
     return place
+
+
+def _with_people(candidates, people, cuts: list[int]) -> dict[int, np.ndarray]:
+    """A shot of the crowd, a coach's face or a title has no ball, only things that look like one."""
+    shots = set(np.searchsorted(cuts, people.frame, side="right").tolist())
+    return {n: found for n, found in candidates.items() if bisect.bisect_right(cuts, n) in shots}
 
 
 def _without_spare_balls(candidates, cameras, people, places, clip: Clip, cuts: list[int]) -> dict[int, np.ndarray]:
@@ -290,6 +299,11 @@ class Ends:
     def __init__(self, people: People, place, role, team, colours, cuts: list[int], fps: float):
         self.frames, self.left = _sides(people, place, role, team)
         self.cuts, self.fps, self.keepers = cuts, fps, {}
+        if len(people):
+            # one camera without a cut can run on through half-time
+            edges = [people.frame.min(), *cuts, people.frame.max() + 1]
+            parts = [np.linspace(a, b, max(1, math.ceil((b - a) / (SIDE_WINDOW_S * fps))) + 1)[1:-1] for a, b in pairwise(edges)]
+            self.cuts = sorted([*cuts, *np.concatenate(parts).tolist()])
         self.keepers = self._by_keeper(people, place, role, colours)
 
     def defender(self, n: int, x: float) -> int:
@@ -326,16 +340,20 @@ class Ends:
             return {}
         seen = []
         for t, rows in rows_by(people.track).items():
-            x, shirt = place[rows, 0], people.shirt[rows]
-            if role[t] != GOALKEEPER or np.isnan(x).all():
+            if role[t] != GOALKEEPER:
                 continue
+            shirt = people.shirt[rows]
             shirt = np.nanmedian(shirt, axis=0) if np.isfinite(shirt).any() else np.full(3, np.nan)
             # one like a team's says nothing, and may be a player who was close to the goal
             if np.linalg.norm(shirt - colours, axis=1).min() > SAME_KEEPER:
-                shot = bisect.bisect_right(self.cuts, people.frame[rows[0]])
-                at_left = np.nanmedian(x) < 0
-                vote = self._vote(*self._bounds(shot))
-                seen.append((shot, at_left, vote if vote < 0 or at_left else 1 - vote, len(rows), *shirt))
+                shots = np.searchsorted(self.cuts, people.frame[rows], side="right")
+                for shot in np.unique(shots):
+                    x = place[rows[shots == shot], 0]
+                    if np.isnan(x).all():
+                        continue
+                    at_left = np.nanmedian(x) < 0
+                    vote = self._vote(*self._bounds(shot))
+                    seen.append((shot, at_left, vote if vote < 0 or at_left else 1 - vote, len(x), *shirt))
         seen = np.array(seen, float).reshape(-1, 7)
         if len(np.unique(seen[:, 4:], axis=0)) < 2:
             return {}

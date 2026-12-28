@@ -199,3 +199,23 @@ def test_sound_longer_than_the_picture_is_noticed_at_once(video, tmp_path):
     with pytest.raises(ValueError, match="cannot be read past 3.0 s"):
         open_clip(longer)
     assert open_clip(longer, 0, 2).stop == 50
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_going_on_gives_the_same_pictures_when_frames_were_lost(tmp_path):
+    path = tmp_path / "lost.mp4"
+    lose = "select='not(between(n,40,47))'"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=64x64:r=25:d=6", "-vf", lose, "-fps_mode", "vfr"]
+    subprocess.run([*command, str(path)], check=True)
+    clip = open_clip(path)
+    whole, rest = dict(clip.frames()), dict(clip.frames(first=100))
+    assert list(rest) == [n for n in whole if n >= 100]
+    assert all(np.array_equal(rest[n], whole[n]) for n in rest)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_an_avi_that_gives_no_time_for_some_frames(tmp_path):
+    path = tmp_path / "old.avi"
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=20", "-c:v", "mpeg4", "-bf", "2"]
+    subprocess.run([*command, str(path)], check=True)
+    assert len(list(open_clip(path).frames())) >= 498

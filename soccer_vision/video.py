@@ -41,8 +41,10 @@ class Clip:
     def numbers(self) -> range:
         return range(self.start, self.stop, self.step)
 
-    def frames(self, every: int = 1) -> Iterator[tuple[int, np.ndarray]]:
-        """Yield (frame number, BGR image) for every `every`-th frame that is used."""
+    def frames(self, every: int = 1, first: int = 0) -> Iterator[tuple[int, np.ndarray]]:
+        """Yield (frame number, BGR image) for every `every`-th frame that is used, from frame `first` on.
+
+        Everything before `first` is read as well: in a file with lost frames a jump lands on another picture."""
         cap = cv2.VideoCapture(self.path)
         try:
             if self.start:
@@ -56,10 +58,12 @@ class Clip:
                     if (self.stop - n) / self.fps > END_SLACK_S:
                         raise ValueError(f"{self.path} cannot be read past {n / self.fps:.1f} s. {REPAIR}")
                     return
-                if (n - self.start) % (self.step * every) == 0:
-                    ahead_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000 - n / self.fps
+                if n >= first and (n - self.start) % (self.step * every) == 0:
+                    now_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                    ahead_s = now_s - n / self.fps
                     clock = ahead_s if clock is None else clock
-                    if abs(ahead_s - clock) > CLOCK_SLACK_S:
+                    # 0 is said of a frame without a time, as some AVI files have
+                    if now_s and abs(ahead_s - clock) > CLOCK_SLACK_S:
                         raise ValueError(f"The frame rate of {self.path} changes along the way. {REPAIR}")
                     ok, frame = cap.retrieve()
                     if not ok:
@@ -169,10 +173,11 @@ def ahead(items: Iterator, size: int = 8) -> Iterator:
 
 def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:
     """Pass frames on, and say now and then how far along they are. Items start with the frame number."""
-    began = last = time.monotonic()
     first = None  # not the start of the clip when an earlier run did a part of it
     for item in frames:
-        first = item[0] if first is None else first
+        if first is None:
+            first, began = item[0], time.monotonic()  # that earlier part may have to be read again first
+            last = began
         yield item
         now = time.monotonic()
         if now - last >= every_s:
@@ -180,6 +185,11 @@ def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator
             at = item[0] + clip.step
             left = (now - began) * max(clip.stop - at, 0) / (at - first)
             print(f"  {(at - clip.start) / (clip.stop - clip.start):.0%}, about {left / 60:.0f} min left", flush=True)
+
+
+def check_source(source: str) -> None:
+    if not is_link(source) and not Path(source).is_file():
+        raise ValueError(f"No such file: {source}")
 
 
 def is_link(source: str) -> bool:

@@ -16,7 +16,7 @@ from .pitch import PitchFinder, find_pitch
 from .spot import HOP, QUICK_HOP, Spotter
 from .store import ANNOTATED, EXPORTED, save
 from .track import Tracker
-from .video import Clip, ahead, download, is_link, open_clip
+from .video import Clip, ahead, check_source, download, is_link, open_clip
 from .weights import WEIGHTS, DownloadError, fetch
 
 
@@ -56,7 +56,7 @@ def _follow(clip: Clip, detector, steps: "Steps"):
     first, saved = clip.start, steps.load(PARTLY)
     if saved:
         first, balls, tracker, motion = saved
-        print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}")
+        print(f"  going on from {(first - clip.start) / (clip.stop - clip.start):.0%}, once the video is read up to there")
     for n, image, found in ahead(detect(clip, detector, motion, first)):
         # the models look at a few frames at a time, and a run that goes on must make the same groups
         if (n - first) / clip.fps >= SAVE_EVERY_S and (n - clip.start) // clip.step % BATCH == 0:
@@ -74,11 +74,11 @@ def _follow(clip: Clip, detector, steps: "Steps"):
 class Steps:
     """Keeps the result of each slow step on disk, so a run that was stopped can go on where it was."""
 
-    def __init__(self, folder: Path, clip: Clip, without: tuple[str, ...] = ()):
+    def __init__(self, folder: Path, clip: Clip, without: tuple[str, ...] = (), quick: bool = False):
         self.folder = folder
         stat = Path(clip.path).stat()
-        # a saved step only counts for the same video, the same part of it and the same models
-        self.key = (clip, stat.st_size, stat.st_mtime_ns, tuple(w.sha256 for n, w in WEIGHTS.items() if n not in without))
+        # a saved step only counts for the same video, the same part of it, the same models and the same mode
+        self.key = (clip, quick, stat.st_size, stat.st_mtime_ns, tuple(w.sha256 for n, w in WEIGHTS.items() if n not in without))
         folder.mkdir(parents=True, exist_ok=True)
 
     def load(self, name: str):
@@ -118,8 +118,7 @@ def analyze(
 
     `quick` looks at every second picture, leaves out the slowest ball model and looks for events half as often."""
     device = device or pick_device()
-    if not is_link(source) and not Path(source).is_file():
-        raise ValueError(f"No such file: {source}")
+    check_source(source)
     # full paths: ffmpeg takes a name like "derby-2:1.mp4" for a web address
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -143,7 +142,7 @@ def analyze(
             without.append(name)
             notes.append(f"The ball is found less often: {e}")
             print(notes[-1])
-    steps = Steps(out / "steps", clip, tuple(without))
+    steps = Steps(out / "steps", clip, tuple(without), quick)
     frames = len(clip.numbers) if device != "cpu" else 0
     people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
     (steps.folder / f"{PARTLY}.pkl").unlink(missing_ok=True)

@@ -1,6 +1,6 @@
 """People and ball in every frame, with a ready-made football detector."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import islice
 
 import numpy as np
@@ -96,9 +96,9 @@ def find_ball_colour(clip: Clip, detector: Detector) -> None:
 
 def detect(clip: Clip, detector: Detector, motion: Motion, start: int | None = None):
     """Yield (frame number, image, FrameBoxes) for every frame of the clip, or from frame `start` on."""
-    rest = clip if start is None else replace(clip, start=start)
+    pictures = clip.frames(first=start) if start else clip.frames()
     # three things at once: reading, how the camera moves, and the models
-    frames = ahead((n, image, motion(image)) for n, image in ahead(rest.frames()))
+    frames = ahead((n, image, motion(image)) for n, image in ahead(pictures))
     frames = with_progress(frames, clip)
     while batch := list(islice(frames, BATCH)):
         numbers, images, moves = zip(*batch)

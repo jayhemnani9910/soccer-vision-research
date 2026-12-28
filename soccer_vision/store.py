@@ -2,7 +2,10 @@
 
 import csv
 import json
+import os
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import cv2
@@ -12,6 +15,11 @@ from .detect import ROLES
 from .match import Match, frames_at_ball
 from .track import rows_by
 from .weights import WEIGHTS
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 FILE = "match.db"
 ANNOTATED = "annotated.mp4"
@@ -106,6 +114,26 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
     db.close()
     part.replace(path)
     return path
+
+
+@contextmanager
+def alone(folder: Path) -> Iterator[None]:
+    """Two runs writing into one folder would mix their results. The lock goes when the run ends, however it ends."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if fcntl is None:
+        yield
+        return
+    held = os.open(folder, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(f"Another run is writing into {folder}: wait for it, or use another folder") from None
+        except OSError:
+            pass  # some network drives cannot lock
+        yield
+    finally:
+        os.close(held)
 
 
 def open_result(folder: str | Path) -> sqlite3.Connection:

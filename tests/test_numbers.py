@@ -1,8 +1,8 @@
 import numpy as np
 import torch
-from conftest import RED, WHITE, people, person
+from conftest import RED, WHITE, YELLOW, people, person
 
-from soccer_vision.match import assemble
+from soccer_vision.match import _known_numbers, assemble
 from soccer_vision.numbers import LOOKS, NumberReader, number_chances, read_numbers
 from soccer_vision.teams import sure_number
 from soccer_vision.vendor.parseq.model import PARSeq
@@ -45,6 +45,7 @@ def test_one_look_is_enough_for_a_number_the_team_has():
     assert number((7, 0.5), known=[7, 17]) == 0
     assert number((7, 0.9), (9, 0.8), known=[7]) == 7  # nobody has a 9
     assert number((7, 0.9), (8, 0.8), known=[7, 8]) == 0
+    assert number((9, 0.9), (9, 0.9), (7, 0.9), known=[7]) == 0  # a 9 is not known yet, but seen better
     assert number((7, 0.9), known=[]) == 0
 
 
@@ -58,10 +59,22 @@ def test_a_long_match_teaches_the_numbers_of_a_team(clip, fits):
             rows = np.flatnonzero(squad.track == t)
             read[rows[: 3 if t < sure else 1 if t in (10, 21) else 0]] = 7, 0.9
         match = assemble(clip, squad, [], {}, fits, [], read=read)
-        return sorted(match.shirt[match.shirt > 0].tolist())
+        assert set(match.shirt.tolist()) == {0, 7}
+        return [int((match.shirt[match.team == t] == 7).sum()) for t in (0, 1)]
 
-    assert shirts(10) == [7] * 11
-    assert shirts(9) == [7] * 9
+    assert shirts(10) == [11, 0]
+    assert shirts(9) == [9, 0]
+
+
+def test_a_goalkeeper_has_a_number_of_their_team():
+    squad = people(*(person(t, 3 * t, 0, YELLOW) for t in range(1, 13)))
+    read = np.zeros((len(squad), 2))
+    read[squad.track == 12] = 22, 0
+    read[np.flatnonzero(squad.track == 12)[0]] = 22, 0.9
+    shirt = np.array([0] + [22] * 11 + [0])
+    for team, number in (0, 22), (1, 0):
+        teams = np.array([-1] + [0] * 11 + [team])
+        assert _known_numbers(squad, teams, shirt, read)[12] == number
 
 
 def test_the_match_knows_the_numbers(clip, fits, squad):

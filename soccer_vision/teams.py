@@ -151,10 +151,14 @@ def shown_colours(people: People, team: np.ndarray, colours: np.ndarray) -> np.n
 
 
 def sure_number(read: np.ndarray, known: np.ndarray | None = None) -> int:
-    """The number that some looks at one shirt agree on, 0 when they do not. If the team's numbers are `known`, only those count."""
+    """The number that some looks at one shirt agree on, 0 when they do not. Of `known` numbers of the team less is asked."""
     total = np.bincount(read[:, 0].astype(int), read[:, 1], minlength=100)
     if known is not None:
-        total[~np.isin(np.arange(100), known)] = 0
+        # others are mostly misread, but one that was seen better can be a number that is not known yet
+        other = ~np.isin(np.arange(100), known)
+        if total.argmax() in np.flatnonzero(other):
+            return 0
+        total[other] = 0
     best = int(total.argmax())
     others = sum(total[n] for n in np.flatnonzero(total) if n != best and not (n < best and may_be_one(n, best)))
     return best if total[best] >= (NUMBER_SEEN if known is None else NUMBER_KNOWN) and total[best] >= NUMBER_AGREED * (total[best] + others) else 0

@@ -334,6 +334,8 @@ def _shooter(match: Match, n: int, rows, sides, player: int, team: int) -> tuple
     # in a video of highlights the minutes around it can be from the other half
     i = bisect.bisect_right(cuts, n)
     here = _defender(sides, np.nanmean(x), cuts[i - 1], cuts[i] - 1)
+    if defends < 0:
+        defends = here
     if defends < 0 or here == 1 - defends or team == 1 - defends:
         return player, team
     return -1, 1 - defends

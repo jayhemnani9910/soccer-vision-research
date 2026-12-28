@@ -330,3 +330,19 @@ def test_a_box_that_loses_its_feet_does_not_make_the_player_jump(clip):
     assert np.isnan(smooth[20:25]).all() and np.isfinite(np.delete(smooth, range(20, 25), 0)).all()
     assert np.abs(smooth[:, 1][np.isfinite(smooth[:, 1])]).max() < 0.1
     assert np.nanmax(np.abs(smooth[:, 0] - n * 4 / 25)) < 0.1  # also at the ends of the path
+
+
+def test_a_shot_right_after_the_break(clip):
+    """As long before as after with the other ends: the minutes around it say nothing, the shot itself does."""
+    clip = replace(clip, stop=400)
+    first, second = range(200), range(200, 400)
+    rows = people(
+        *(person(i, -46 + 2 * i, 5 * i - 15, RED, frames=first) for i in range(6)),
+        *(person(10 + i, -38 + 2 * i, 5 * i - 12, WHITE, frames=first) for i in range(6)),
+        *(person(20 + i, -46 + 2 * i, 5 * i - 15, WHITE, frames=second) for i in range(6)),
+        *(person(30 + i, -38 + 2 * i, 5 * i - 12, RED, frames=second) for i in range(6)),
+    )
+    fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 400, 20)}
+    # the ball is nearest to a defender when the shot is seen
+    match = assemble(clip, rows, [200], ball_at(-46, -15, range(400)), fits, [Hit(12.0, "shot", 0.9)])
+    assert [match.colours[e.team, 0] > 150 for e in match.events] == [False]  # red

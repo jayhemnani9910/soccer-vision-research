@@ -316,6 +316,7 @@ def test_in_highlights_the_other_half_does_not_decide_who_shot(clip):
     fits = {n: Fit(MATRIX, np.array([0, 60, -15.0]), 1.0) for n in range(0, 700, 20)}
     match = assemble(clip, rows, [100], ball_at(-38, -12, range(700)), fits, [Hit(2.0, "shot", 0.9), Hit(20.0, "shot", 0.9)])
     assert [match.colours[e.team, 0] > 150 for e in match.events] == [True, False]  # white, then red
+    assert match.events[1].goal_x == -52.5  # where they were shooting
 
 
 def test_a_box_that_loses_its_feet_does_not_make_the_player_jump(clip):

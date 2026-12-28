@@ -50,6 +50,7 @@ class Event:
     player: int  # -1 when not known
     x: float  # metres, where the player stood, or else the ball; nan when not known
     y: float
+    goal_x: float  # the goal line this team attacks, nan when not known
 
 
 @dataclass
@@ -307,7 +308,9 @@ def _events(match: Match, hits: "list[Hit]", sides: tuple[np.ndarray, np.ndarray
         if hit.label == "shot":
             player, team = _shooter(match, n, rows_at.get(n, []), sides, player, team)
         x, y = _where(match, rows_at.get(n, []), player, ball_at.get(n))
-        events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y)))
+        defends_right = _defender(sides, 1, n - SIDE_WINDOW_S * clip.fps, n + SIDE_WINDOW_S * clip.fps)
+        goal_x = np.nan if -1 in (team, defends_right) else LENGTH / 2 * (-1 if team == defends_right else 1)
+        events.append(Event(hit.time, hit.label, hit.score, team, player, float(x), float(y), goal_x))
     return sorted(events, key=lambda e: e.time)
 
 

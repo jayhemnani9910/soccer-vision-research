@@ -23,7 +23,7 @@ CREATE TABLE positions (frame INTEGER, time REAL, player INTEGER, x1 REAL, y1 RE
                         pitch_x REAL, pitch_y REAL);
 CREATE TABLE ball (frame INTEGER PRIMARY KEY, time REAL, x REAL, y REAL, seen INTEGER, score REAL,
                    pitch_x REAL, pitch_y REAL, player INTEGER);
-CREATE TABLE events (time REAL, event TEXT, score REAL, team TEXT, player INTEGER, pitch_x REAL, pitch_y REAL);
+CREATE TABLE events (time REAL, event TEXT, score REAL, team TEXT, player INTEGER, pitch_x REAL, pitch_y REAL, goal_x REAL);
 """
 EXPORTED = ("players", "positions", "ball", "events", "cuts")
 
@@ -93,10 +93,10 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
             ),
         )
         db.executemany(
-            "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (round(e.time, 2), e.label, round(e.score, 3), team_name(e.team), e.player if e.player >= 0 else None)
-                + (_num(e.x), _num(e.y))
+                + (_num(e.x), _num(e.y), _num(e.goal_x))
                 for e in match.events
             ],
         )

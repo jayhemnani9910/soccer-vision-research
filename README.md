@@ -35,6 +35,8 @@ The folder then holds:
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
 
+Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so every event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.
+
 You need Python 3.11 or newer. The models (about 800 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
 
 Measured on a laptop with an RTX 3070 (8 GB):

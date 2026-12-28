@@ -169,6 +169,10 @@ def share(part: int, whole: int) -> float | None:
 
 
 def make_video(folder: Path, path: Path) -> None:
+    labels = json.loads((folder / "Labels-GameState.json").read_text())
+    missing = [image["file_name"] for image in labels["images"] if not (folder / "img1" / image["file_name"]).is_file()]
+    if missing:
+        raise SystemExit(f"{folder} lacks {len(missing)} pictures, such as {missing[0]}: extract it again")
     if path.exists():
         return
     part = path.with_name("part." + path.name)

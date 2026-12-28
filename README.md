@@ -50,10 +50,10 @@ Measured on a laptop with an RTX 3070 (8 GB):
 
 | | Normal | `--quick` |
 |---|---|---|
-| 4 minutes of video | 6 min 10 s | 3 min 39 s |
+| 4 minutes of video | 8 min 9 s | 5 min 11 s |
 | A whole match, 100 minutes | 2 h 39 min | 1 h 14 min, with the download |
 
-The match is Portugal v Spain 2018, from FIFA's YouTube channel. It used at most 3.9 GB of memory and 6 GB of disk, nearly all of it for the annotated video. The slowest step, finding people and ball, is saved every five minutes of video, the others when they are done: a run stopped by force on the way went on where it was.
+The 4 minutes have 25 pictures a second and are the best of two runs, with other work going on on the laptop. The whole match was measured before shirt numbers were read, which took 8 minutes more in a later `--quick` run of the same match. The match is Portugal v Spain 2018, from FIFA's YouTube channel. It used at most 3.9 GB of memory and 6 GB of disk, nearly all of it for the annotated video. The slowest step, finding people and ball, is saved every five minutes of video, the others when they are done: a run stopped by force on the way went on where it was.
 
 ## What to expect
 

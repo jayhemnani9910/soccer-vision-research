@@ -153,7 +153,7 @@ def _check_times(path: str | Path, times: list[str], fps: float, total: int, sta
     times = np.sort(np.array(times, float))
     # from the first picture on: a change before the start would make us start at another moment
     ahead_s = (times - times[0] - np.arange(len(times)) / fps)[start:stop]
-    if len(ahead_s) and np.abs(ahead_s).max() > CLOCK_SLACK_S:
+    if len(ahead_s) and max(np.abs(ahead_s).max(), np.abs(ahead_s - ahead_s[0]).max()) > CLOCK_SLACK_S:
         raise ValueError(f"The frame rate of {path} changes along the way. {REPAIR}")
 
 
@@ -247,8 +247,8 @@ def _fetch(url: str, folder: Path) -> Path:
     # other files do not say how long the picture is when the sound is longer
     video, sort = "bestvideo[height<=1080][vcodec^=avc1]", []
     if shutil.which("ffmpeg"):
-        sound = "(bestaudio[ext=mp4]/bestaudio[ext=m4a]/bestaudio)"
-        video = f"{video}+{sound}/bestvideo[height<=1080]+{sound}/{video}"
+        sound = "(bestaudio[ext=mp4]/bestaudio[ext=m4a]/bestaudio[acodec~='^(opus|vorbis)'])"
+        video = f"{video}+{sound}/bestvideo[height<=1080][vcodec~='^(vp0?9|av01|hev1|hvc1)']+{sound}/{video}"
         # YouTube often cuts off a plain file at 40 MB, but not the same video in segments, which ffmpeg puts right
         sort = ["res", "fps", "+proto"]
     began = []

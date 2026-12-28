@@ -123,10 +123,12 @@ def _folder(result: str) -> Path:
 def _export(args) -> None:
     from .store import alone, export, open_result
 
-    db, result = open_result(args.result), _folder(args.result)
+    open_result(args.result).close()  # says so when there is none
+    result = _folder(args.result)
+    folder = Path(args.out) if args.out else result / "csv"
     # a new analysis that ends meanwhile would take away some of the tables
-    with contextlib.nullcontext() if args.out else alone(result):
-        for path in export(db, Path(args.out) if args.out else result / "csv"):
+    with alone(result) if folder.resolve() == (result / "csv").resolve() else contextlib.nullcontext():
+        for path in export(open_result(args.result), folder):
             print(path)
 
 

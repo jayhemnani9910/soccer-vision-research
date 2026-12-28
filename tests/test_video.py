@@ -300,6 +300,19 @@ def test_a_start_after_the_frame_rate_changed(video, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_what_is_opened_can_be_read(tmp_path):
+    """0.4 s too late at the start and 0.4 s too early further on are 0.8 s to whoever reads from the start on."""
+    uneven = tmp_path / "uneven.mp4"
+    late = [np.interp(n, [10, 50, 150, 230, 300, 380], [0, 10, 10, -10, -10, 0]) for n in range(400)]
+    shift = "+".join(f"eq(N,{n})*{x:.3f}" for n, x in enumerate(late) if x)
+    source = ["-f", "lavfi", "-i", "testsrc=s=64x36:r=25:d=16", "-vf", f"settb=1/1000,setpts='(N+{shift})/25/TB'"]
+    subprocess.run(["ffmpeg", "-v", "error", *source, "-fps_mode", "passthrough", uneven], check=True)
+    assert open_clip(uneven).stop == 400
+    with pytest.raises(ValueError, match="frame rate"):
+        open_clip(uneven, 4)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_sound_that_ends_a_little_later(video, tmp_path):
     longer = tmp_path / "longer.mkv"
     subprocess.run(["ffmpeg", "-v", "error", "-i", video, "-f", "lavfi", "-i", "sine=d=3.8", "-c:v", "copy", longer], check=True)
@@ -331,6 +344,7 @@ def test_two_links_with_the_same_file_name(tmp_path):
     (("webm", "vp9"), ("m4a", "mp4a.40"), "1+2"),
     (("mp4", "avc1.64"), ("webm", "opus"), "1+2"),
     (("mp4", "avc1.64"), None, "1"),
+    (("webm", "vp8"), ("webm", "opus"), "1"),  # cannot be joined in an mp4
 ])
 def test_the_sound_is_fetched_too(tmp_path, monkeypatch, picture, sound, chosen):
     import yt_dlp

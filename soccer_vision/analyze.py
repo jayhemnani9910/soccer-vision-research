@@ -125,6 +125,11 @@ def analyze(
     # full paths: ffmpeg takes a name like "derby-2:1.mp4" for a web address
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    files = [out / ANNOTATED, *(out / "csv" / f"{table}.csv" for table in EXPORTED)]
+    if not (out / FILE).exists():
+        for file in files:  # they would be overwritten, or taken for those of this video
+            if file.exists() and file != Path(source).resolve():
+                raise ValueError(f"{file} is there, but no result that it could belong to: use another output folder")
     video = (download(source, out) if is_link(source) else Path(source)).resolve()
     if video.parent == out and video.name in (ANNOTATED, f"part.{ANNOTATED}"):
         raise ValueError(f"{video} would be overwritten: use another output folder")
@@ -176,10 +181,7 @@ def analyze(
         notes.append(f"Teams are unsure: one of them has more than 11 people in {crowded:.0%} of frames. Low sun, or people beside the pitch, can cause this")
     if not fits:
         notes.append("No positions in metres: the pitch markings could not be matched")
-    replaced = (out / FILE).exists()
     path = save(match, source, out, notes, unused)
-    if replaced:  # without an earlier result these files are not ours
-        (out / ANNOTATED).unlink(missing_ok=True)
-        for table in EXPORTED:
-            (out / "csv" / f"{table}.csv").unlink(missing_ok=True)
+    for file in files:  # these belong to the result that was just replaced
+        file.unlink(missing_ok=True)
     return match, path

@@ -171,7 +171,8 @@ _running = []  # the threads of `ahead`, the outer one first when one reads from
 @atexit.register
 def _stop_reading() -> None:
     """After an error the traceback can hold on to some of them, and Python crashes when it ends while one reads a video."""
-    for stop, thread in _running[:]:
+    while _running:
+        stop, thread = _running.pop(0)
         stop.set()
         thread.join()
 
@@ -199,8 +200,8 @@ def ahead(items: Iterator, size: int = 8) -> Iterator:
             put((end, e))
 
     thread = threading.Thread(target=work, daemon=True)
+    _running.append((stop, thread))  # before it starts one itself: stopped first, that one would leave it waiting
     thread.start()
-    _running.append((stop, thread))
     try:
         while True:
             item, error = ready.get()
@@ -212,7 +213,8 @@ def ahead(items: Iterator, size: int = 8) -> Iterator:
     finally:
         stop.set()
         thread.join()
-        _running.remove((stop, thread))
+        with contextlib.suppress(ValueError):  # Python is ending
+            _running.remove((stop, thread))
 
 
 def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:

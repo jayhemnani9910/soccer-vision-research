@@ -408,3 +408,28 @@ sys.exit(cli.main(["show", "x"]))
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60)
     assert (done.returncode, done.stderr.strip()) == (1, "soccer-vision: out of memory")
+
+
+def test_python_ends_when_a_thread_was_slow_to_start():
+    """The inner one of two could be stopped first, and the outer one then waited for it for ever."""
+    script = """
+import itertools, threading, time
+from soccer_vision.video import ahead
+
+start = threading.Thread.start
+def slow_start(self):
+    start(self)
+    if threading.current_thread() is threading.main_thread():
+        time.sleep(0.3)
+threading.Thread.start = slow_start
+def pictures():
+    for n in itertools.count():
+        time.sleep(0.01)
+        yield n
+kept = ahead(n for n in ahead(pictures()))
+for n in itertools.islice(kept, 60):  # until there is nothing waiting any more
+    pass
+print(n)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "59\n", "")

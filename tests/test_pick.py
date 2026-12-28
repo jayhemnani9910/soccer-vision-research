@@ -54,3 +54,17 @@ def test_a_hard_pass_leaves_a_trail_in_quick_mode_too():
     quick = {n: look([200 + 80 * n, 400, 0.1, 0, 0.3]) for n in range(20)}
     alone = weigh({10: quick[10]}, [], 1920, 12.5)[10][0, 2]
     assert weigh(quick, [], 1920, 12.5)[10][0, 2] > 3 * alone
+
+
+def test_a_spot_in_the_scoreboard_is_not_the_ball():
+    """Seen in Bundesliga videos. The camera pans all the time, and the ball rolls over the pitch."""
+    pan = np.array([[1, 0, 4.0], [0, 1, 0], [0, 0, 1]])
+    shake = [0, 5, -4, 3, -5]
+    balls = {n: look([334 + shake[n % 5], 157, 0, 0, 0.7], [600 + 3 * n % 700, 700, 0.3, 0, 0], motion=pan) for n in range(600)}
+    assert all(len(found) == 1 and found[0, 1] == 700 for found in weigh(balls, [], 1920, 25).values())
+
+
+def test_a_ball_that_the_camera_follows_stays():
+    pan = np.array([[1, 0, 4.0], [0, 1, 0], [0, 0, 1]])
+    balls = {n: look([900 if 100 < n < 160 else 100 + 2 * n, 600, 0.3, 0, 0], motion=pan) for n in range(600)}
+    assert all(len(found) == 1 for found in weigh(balls, [], 1920, 25).values())

@@ -13,6 +13,15 @@ RATE = 25  # frames per second of the clips below; speeds are in pixels per fram
 FASTEST = 45.0  # the camera's own movement taken out
 BLOCK = 32  # frames at a time
 
+# A scoreboard or logo can have a spot that looks like a ball. It stays where it is on the screen while the camera moves
+SPOT_PX = 8.0  # one model draws a heatmap, and its places shake by 5
+PANNED_PX = 20.0  # what the camera moved the ground by, half a second away
+SPOT_SEEN = 0.25  # in this share of the frames up to half a second away; letters are only seen now and then
+SPOT_S = 1.0  # so long in all
+SPOT_SHARE = 0.5  # and so much of what is seen there
+SPOT_TIMES = 3  # and again so many times, 5 seconds apart: a camera can follow a real ball for a moment
+SPOT_OFTEN = 0.02  # or, in a long video, in this share of all 5 second stretches
+
 # One number per clue, in the order of _clues. Fitted by logistic regression on 19 labelled clips of 6 matches.
 WEIGHTS = np.array(
     [0.188, 0.095, -0.349, 2.526, 1.867, -1.39, 0.116, 12.783, -4.223, 0.352, 0.097, 0.006, 0.412, -2.63, -0.705, 0.22]
@@ -49,10 +58,59 @@ def merge(found: list[np.ndarray], scale: float) -> np.ndarray:
 def weigh(seen: dict[int, Seen], cuts: list[int], width: int, rate: float) -> dict[int, np.ndarray]:
     """(x, y, chance to be the ball) per candidate."""
     frames = sorted(seen)
-    clues = _clues([seen[n] for n in frames], np.searchsorted(cuts, frames, side="right"), width / 1920, RATE / rate)
+    shot = np.searchsorted(cuts, frames, side="right")
+    seen = dict(zip(frames, _without_graphics([seen[n] for n in frames], shot, width / 1920, rate)))
+    clues = _clues([seen[n] for n in frames], shot, width / 1920, RATE / rate)
     return {
         n: np.column_stack([seen[n].ball[:, :2], 1 / (1 + np.exp(-(c @ WEIGHTS + OFFSET)))]) for n, c in zip(frames, clues)
     }
+
+
+def _without_graphics(seen: list[Seen], shot: np.ndarray, scale: float, rate: float) -> list[Seen]:
+    """The same, without what is only a spot in a scoreboard or logo."""
+    half = round(rate / 2)
+    places, stuck, when = [], [], []  # of what is seen while the camera moves
+    for a in range(half, len(seen) - half):
+        one, before = seen[a].ball[:, :2], range(a - half, a)
+        if not len(one) or shot[a - half] != shot[a + half]:
+            continue
+        ground = np.eye(3)
+        for m in before:
+            ground = seen[m + 1].motion @ ground
+        old = np.column_stack([one, np.ones(len(one))]) @ np.linalg.inv(ground).T
+        panned = np.hypot(*(old[:, :2] / old[:, 2:] - one).T) >= PANNED_PX * scale
+        if not panned.any():
+            continue
+        others = [seen[m].ball[:, :2] for m in (*before, *range(a + 1, a + half + 1))]
+        stays = sum((np.abs(one[:, None] - o).max(2) < SPOT_PX * scale).any(1) for o in others if len(o))
+        places.append(one[panned])
+        when.append(np.full(panned.sum(), a))
+        stuck.append(np.broadcast_to(stays, len(one))[panned] >= 2 * half * SPOT_SEEN)
+    if not places:
+        return seen
+    places, stuck, when = np.concatenate(places), np.concatenate(stuck), np.concatenate(when)
+    spots = []
+    while stuck.any():
+        cells, count = np.unique(np.round(places[stuck] / (SPOT_PX * scale)), axis=0, return_counts=True)
+        spot = cells[count.argmax()] * SPOT_PX * scale
+        near = np.abs(places - spot).max(1) < 2 * SPOT_PX * scale
+        if stuck[near].sum() < SPOT_S * rate:
+            break
+        times, last = 0, -np.inf
+        for a in when[near & stuck]:
+            if a - last >= 5 * rate:
+                times, last = times + 1, a
+        if stuck[near].mean() >= SPOT_SHARE and times >= max(SPOT_TIMES, SPOT_OFTEN * len(seen) / (5 * rate)):
+            spots.append(spot)
+        places, stuck, when = places[~near], stuck[~near], when[~near]
+    if not spots:
+        return seen
+    spots = np.array(spots)
+    clean = []
+    for one in seen:
+        away = np.abs(one.ball[:, None, :2] - spots).max(2).min(1) >= 2 * SPOT_PX * scale
+        clean.append(Seen(one.ball[away], one.people, one.motion))
+    return clean
 
 
 def _clues(seen: list[Seen], shot: np.ndarray, scale: float, apart: float) -> list[np.ndarray]:

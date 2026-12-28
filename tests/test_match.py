@@ -527,3 +527,13 @@ def test_a_header_without_a_known_player_has_no_place(clip, fits, squad):
     for label, known in ("header", False), ("pass", True):
         event = assemble(clip, squad, [], balls, fits, [Hit(4.0, label, 0.9)]).events[0]
         assert event.player == -1 and np.isfinite(event.x) == known
+
+
+def test_a_header_is_by_the_head_nearest_to_the_ball(clip, fits, squad):
+    """The ball at someone's head is, on the picture, at the feet of whoever stands behind."""
+    match = assemble(clip, squad, [], {}, fits, [])
+    white = number_at(match, -25, -12)
+    balls = {n: np.array([[16 * -25 + 960, 16 * -12 + 540 - 75, 0.9]]) for n in range(FRAMES)}
+    event = assemble(clip, squad, [], balls, fits, [Hit(4.0, "header", 0.9)]).events[0]
+    assert (event.player, event.team) == (white, 1)
+    assert np.allclose((event.x, event.y), (-25, -12), atol=0.5)

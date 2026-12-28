@@ -36,7 +36,7 @@ The folder then holds:
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete. Delete it first in a folder that someone sent you: these files can run code when `analyze` opens them.
 
-YouTube changes often. If a link stops working, update yt-dlp (`pip install -U yt-dlp`), and install [Deno](https://deno.com), which yt-dlp wants for YouTube.
+YouTube changes often. If a link stops working, update yt-dlp (`pip install -U yt-dlp`), and install ffmpeg and [Deno](https://deno.com) or Node, which yt-dlp wants for YouTube.
 
 `clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept. A video fetched from a link has sound if ffmpeg was there when it was fetched.
 

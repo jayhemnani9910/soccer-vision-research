@@ -3,7 +3,7 @@ import time
 import numpy as np
 import pytest
 
-from soccer_vision.detect import FrameBoxes, detect, find_ball_colour, yellow_to_white
+from soccer_vision.detect import Detector, FrameBoxes, detect, find_ball_colour, yellow_to_white
 from soccer_vision.motion import Motion
 from soccer_vision.pick import Seen
 from soccer_vision.track import Tracker
@@ -75,3 +75,14 @@ def test_only_a_few_pictures_are_held_at_once():
     held = len(read) - 20
     results.close()
     assert held <= 40
+
+
+def test_one_person_seen_as_player_and_as_referee_is_one_box():
+    """Seen in a real match: black shirts with yellow socks. The surer box stays, and people close together stay two."""
+    detector = object.__new__(Detector)
+    detector.ball_class, detector.role_of = 0, {1: 0, 2: 2}
+    rows = [[100, 100, 140, 200, 0.8, 2], [101, 100, 140, 201, 0.6, 1], [112, 100, 152, 200, 0.5, 1], [101, 101, 139, 199, 0.4, 0]]
+    found = detector._split(np.array(rows, float))
+    assert found.roles.tolist() == [2, 0] and np.allclose(found.scores, [0.8, 0.5])
+    assert len(found.ball) == 1
+    assert len(detector._split(np.zeros((0, 6))).boxes) == 0

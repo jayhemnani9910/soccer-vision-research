@@ -55,6 +55,7 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
     info = {
         "source": source,
         "video": clip.path,
+        "bytes": Path(clip.path).stat().st_size if Path(clip.path).is_file() else None,
         "size": [clip.width, clip.height],
         "fps": fps,
         "from_s": clip.start / fps,

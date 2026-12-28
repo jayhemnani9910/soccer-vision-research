@@ -90,7 +90,10 @@ def _clips(args) -> None:
     info = read_info(db)
     # a full path: ffmpeg takes a name like "derby-2:1" for a web address
     folder = (Path(args.out) if args.out else _folder(args.result) / CLIPS).resolve()
-    for path in cut_clips(Path(info["video"]), info["size"], _find_events(db, args), folder, args.before, args.after):
+    video = Path(args.video).resolve() if args.video else Path(info["video"])
+    if video.is_file() and info.get("bytes") not in (None, video.stat().st_size):
+        raise ValueError(f"{video} is not the video that was analysed: its size is different")
+    for path in cut_clips(video, info["size"], _find_events(db, args), folder, args.before, args.after):
         print(path, flush=True)
 
 
@@ -139,6 +142,7 @@ def parser() -> argparse.ArgumentParser:
     p = commands.add_parser("clips", parents=[which], help="cut the events out of the video, one file each")
     p.add_argument("--before", type=float, default=6, metavar="S", help="seconds before the event (default: 6)")
     p.add_argument("--after", type=float, default=4, metavar="S", help="seconds after it (default: 4)")
+    p.add_argument("--video", help="where the video is now, if it was moved")
     p.add_argument("-o", "--out", help="folder for the clips (default: clips inside the results folder)")
     p.set_defaults(run=_clips)
 

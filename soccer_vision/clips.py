@@ -15,7 +15,7 @@ RUN_UP_S = 12  # in some files, as from a TV recorder, ffmpeg can only start at 
 def cut_clips(video: Path, size: tuple[int, int], events: list, folder: Path, before: float, after: float) -> Iterator[Path]:
     """`events` are rows of the events table. The clips have the sound of the video, if it has any."""
     if not video.is_file():
-        raise ValueError(f"The video is no longer at {video}")
+        raise ValueError(f"The video is no longer at {video}: say where it is with --video")
     codec = encoder(*size)
     if not codec:
         raise ValueError("Cutting clips needs ffmpeg: install it first")

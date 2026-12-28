@@ -98,3 +98,17 @@ def test_a_clip_without_a_picture_is_an_error(filmed, tmp_path, capsys):
     assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "0.5", "--after", "1"]) == 1
     assert "could not write" in capsys.readouterr().err
     assert not list((filmed / "clips").iterdir())
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_video_that_was_moved_or_swapped(filmed, tmp_path, capsys):
+    film = tmp_path / "film.mp4"
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = ? WHERE key = 'bytes'", [json.dumps(film.stat().st_size)])
+    moved = film.rename(tmp_path / "moved.mp4")
+    assert cli.main(["clips", str(filmed)]) == 1
+    assert "say where it is with --video" in capsys.readouterr().err
+    assert cli.main(["clips", str(filmed), "--type", "shot", "--video", str(moved)]) == 0
+    ffmpeg("-f", "lavfi", "-i", "testsrc=s=320x180:r=25:d=8", film)  # another match under the old name
+    assert cli.main(["clips", str(filmed)]) == 1
+    assert "not the video that was analysed" in capsys.readouterr().err

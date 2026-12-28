@@ -150,7 +150,7 @@ def _export(args) -> None:
     result = _folder(args.result)
     folder = Path(args.out) if args.out else result / "csv"
     # a new analysis that ends meanwhile would take away some of the tables
-    with alone(result) if folder.resolve() == (result / "csv").resolve() else contextlib.nullcontext():
+    with alone(result if folder.resolve() == (result / "csv").resolve() else folder):
         for path in export(open_result(args.result), folder):
             print(path)
 

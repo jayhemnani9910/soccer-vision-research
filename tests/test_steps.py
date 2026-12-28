@@ -220,6 +220,15 @@ def test_no_export_while_a_new_result_is_made(video, tmp_path, no_models, capsys
     assert main(["export", str(tmp_path)]) == 0
 
 
+@pytest.mark.skipif(fcntl is None, reason="cannot lock here")
+def test_two_exports_into_one_folder(video, tmp_path, no_models, capsys):
+    analyze.analyze(str(video), tmp_path / "out", device="cpu")
+    with alone(tmp_path / "tables"):
+        assert main(["export", str(tmp_path / "out"), "-o", str(tmp_path / "tables")]) == 1
+    assert "Another run is writing" in capsys.readouterr().err
+    assert main(["export", str(tmp_path / "out"), "-o", str(tmp_path / "out")]) == 0
+
+
 def test_an_export_without_a_result_says_so(tmp_path, capsys):
     with alone(tmp_path):
         assert main(["export", str(tmp_path)]) == 1

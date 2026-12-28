@@ -145,6 +145,7 @@ def analyze(
             without.append(name)
             notes.append(f"The ball is found less often: {e}")
             print(notes[-1])
+    unused = list(without)
     steps = Steps(out / "steps", clip, tuple(without), quick)
     frames = len(clip.numbers) if device != "cpu" else 0
     people, cuts, balls = steps.run("people and ball", lambda: _follow(clip, Detector(device, tuple(without), frames >= LONG), steps))
@@ -156,6 +157,7 @@ def analyze(
         read = steps.run("shirt numbers", lambda: read_numbers(clip, people, NumberReader(device)))
     except DownloadError as e:
         read = None
+        unused.append("shirt-numbers")
         notes.append(f"No shirt numbers: {e}")
         print(notes[-1])
     try:
@@ -163,6 +165,7 @@ def analyze(
     except DownloadError as e:
         # its files come from places that can refuse a download; the rest is still worth having
         hits = []
+        unused += ["ball-actions", "gate-shift"]
         notes.append(f"No events: {e}")
         print(notes[-1])
     match = assemble(clip, people, cuts, balls, fits, hits, moves, read)
@@ -173,7 +176,7 @@ def analyze(
         notes.append(f"Teams are unsure: one of them has more than 11 people in {crowded:.0%} of frames. Low sun, or people beside the pitch, can cause this")
     if not fits:
         notes.append("No positions in metres: the pitch markings could not be matched")
-    path = save(match, source, out, notes)
+    path = save(match, source, out, notes, unused)
     # these belong to the result that was just replaced
     (out / ANNOTATED).unlink(missing_ok=True)
     for table in EXPORTED:

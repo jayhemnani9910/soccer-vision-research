@@ -187,3 +187,16 @@ def test_ctrl_c_while_drawing_also_reaches_ffmpeg(video, tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         draw(assemble(open_clip(video), nobody, [], {}, {}, []), tmp_path / "a.mp4")
     assert not list(tmp_path.glob("*a.mp4"))
+
+
+def test_a_drawing_that_fails_leaves_nothing_behind(video, tmp_path, monkeypatch):
+    def write(self, image):
+        self.process.kill()  # as on a full disk
+        self.process.wait()
+        raise BrokenPipeError
+
+    monkeypatch.setattr("soccer_vision.draw.Writer.write", write)
+    nobody = People(*(np.zeros((0, *shape)) for shape in [(), (), (4,), (), (), (3,)]))
+    with pytest.raises(RuntimeError, match="ffmpeg could not write"):
+        draw(assemble(open_clip(video), nobody, [], {}, {}, []), tmp_path / "a.mp4")
+    assert not list(tmp_path.glob("*a.mp4"))

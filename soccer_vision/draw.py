@@ -115,6 +115,7 @@ def draw(match: Match, path: Path) -> None:
         # reading, drawing and writing overlap
         for image in ahead(_drawn(match)):
             writer.write(image)
+        writer.close()
     except KeyboardInterrupt:
         # it reaches ffmpeg too, whose complaint would hide it
         with contextlib.suppress(OSError, RuntimeError):
@@ -122,9 +123,11 @@ def draw(match: Match, path: Path) -> None:
         part.unlink(missing_ok=True)
         raise
     except BaseException:
-        writer.close()
+        try:
+            writer.close()
+        finally:
+            part.unlink(missing_ok=True)  # it can be gigabytes, and a full disk is one reason to be here
         raise
-    writer.close()
     part.replace(path)
 
 

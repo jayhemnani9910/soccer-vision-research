@@ -135,7 +135,9 @@ def test_the_result_says_what_to_beware_of(tmp_path, monkeypatch, size, quick, l
     match, saved = analyze.analyze("derby-2:1.mp4", Path("out-2:1"), device="cpu", quick=quick)
     draw(match, saved.with_name("annotated.mp4"))
     assert open_clip(saved.with_name("annotated.mp4")).stop == looks
-    notes = read_info(open_result(saved))["notes"]
+    info = read_info(open_result(saved))
+    notes = info["notes"]
+    assert ("ball-heatmap" in info["models"]) != quick and "detector" in info["models"]
     assert len(seen) == looks
     assert used["without"] == (("ball-heatmap",) if quick else ())
     assert [word for word in ("Quick", "wide") if any(word in note for note in notes)] == said

@@ -4,7 +4,7 @@ import csv
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -50,7 +50,8 @@ def _num(value: float, digits: int = 2) -> float | None:
     return None if np.isnan(value) else round(float(value), digits)
 
 
-def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
+def save(match: Match, source: str, folder: Path, notes: list[str], unused: Collection[str] = ()) -> Path:
+    """`unused` names the models that had no part in this result."""
     clip, people, ball, fps = match.clip, match.people, match.ball, match.clip.fps
     info = {
         "source": source,
@@ -66,7 +67,7 @@ def save(match: Match, source: str, folder: Path, notes: list[str]) -> Path:
         "shirts": None if match.colours is None else dict(zip("AB", map(shirt_hex, match.colours))),
         "frames_at_ball": dict(zip("AB", frames_at_ball(match))),
         "notes": notes,
-        "models": {name: w.sha256 for name, w in WEIGHTS.items()},
+        "models": {name: w.sha256 for name, w in WEIGHTS.items() if name not in unused},
     }
 
     def holder(n: int) -> int | None:

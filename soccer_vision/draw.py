@@ -1,6 +1,7 @@
 """The video again, with everything that was found drawn on it."""
 
 import bisect
+import contextlib
 import shutil
 import subprocess
 from collections.abc import Iterator
@@ -114,8 +115,16 @@ def draw(match: Match, path: Path) -> None:
         # reading, drawing and writing overlap
         for image in ahead(_drawn(match)):
             writer.write(image)
-    finally:
+    except KeyboardInterrupt:
+        # it reaches ffmpeg too, whose complaint would hide it
+        with contextlib.suppress(OSError, RuntimeError):
+            writer.close()
+        part.unlink(missing_ok=True)
+        raise
+    except BaseException:
         writer.close()
+        raise
+    writer.close()
     part.replace(path)
 
 

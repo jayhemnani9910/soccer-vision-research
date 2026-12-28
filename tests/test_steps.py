@@ -272,6 +272,19 @@ def test_a_broken_download_leaves_nothing_behind(monkeypatch, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_a_stopped_download_leaves_nothing_behind(monkeypatch, tmp_path):
+    def stopped(*_, **__):
+        raise KeyboardInterrupt
+
+    monkeypatch.setenv("SOCCER_VISION_CACHE", str(tmp_path / "models"))
+    (tmp_path / "file").write_bytes(b"half")
+    monkeypatch.setattr(weights.urllib.request, "urlopen", lambda *_, **__: open(tmp_path / "file", "rb"))
+    monkeypatch.setattr(weights, "_sha256", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        weights.fetch("small-ball")
+    assert not list((tmp_path / "models").iterdir())
+
+
 def test_two_runs_into_one_folder(tmp_path):
     with alone(tmp_path / "out"):
         with pytest.raises(ValueError, match="Another run is writing"):

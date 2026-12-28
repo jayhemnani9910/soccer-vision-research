@@ -112,14 +112,14 @@ def fetch(name: str) -> Path:
             with urllib.request.urlopen(request, timeout=60) as r, open(part, "wb") as f:
                 while chunk := r.read(1 << 20):
                     f.write(chunk)
+            if _sha256(part) != w.sha256:
+                # a full or moved download page answers with a web page instead of the file
+                raise DownloadError(f"{w.url} did not give the expected {w.file}. Get it from {w.source} and save it as {path}")
+            part.replace(path)
         except (OSError, http.client.HTTPException) as e:
-            part.unlink(missing_ok=True)
             raise DownloadError(f"Could not download {w.file} ({e}). Get it from {w.source} and save it as {path}") from e
-        if _sha256(part) != w.sha256:
-            # a full or moved download page answers with a web page instead of the file
-            part.unlink()
-            raise DownloadError(f"{w.url} did not give the expected {w.file}. Get it from {w.source} and save it as {path}")
-        part.replace(path)
+        finally:
+            part.unlink(missing_ok=True)  # also after Ctrl-C: it is large, and the next run would not go on with it
     # .pt files are pickles, so a file that is not the one that was checked is never loaded
     if _sha256(path) != w.sha256:
         raise RuntimeError(f"{path} is not the expected file (wrong sha256). Delete it and try again.")

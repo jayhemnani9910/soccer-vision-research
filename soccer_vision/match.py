@@ -13,7 +13,7 @@ from .ball import LEAST, BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
 from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours
-from .teams import split_by_shirt, sure_number, taken_for_referees, team_colours
+from .teams import KNOWN_TIMES, split_by_shirt, sure_number, taken_for_referees, team_colours
 from .track import People, rows_by
 from .video import Clip
 
@@ -285,7 +285,12 @@ def _join(people, place, role, team, read, clip, cuts):
         shirts.append(sure_number(read[rows]) if role[old] != REFEREE else 0)
     keep = number >= 0
     kept = People(people.frame[keep], number[keep], *(getattr(people, f)[keep] for f in ("box", "score", "role", "shirt")))
-    return kept, place[keep], np.array(roles), np.array(teams), np.array(shirts)
+    teams, shirts = np.array(teams), np.array(shirts)
+    known = [np.flatnonzero(np.bincount(shirts[(teams == t) & (shirts > 0)], minlength=100) >= KNOWN_TIMES) for t in (0, 1)]
+    for who, rows in rows_by(kept.track).items():
+        if teams[who] >= 0 and not shirts[who]:
+            shirts[who] = sure_number(read[keep][rows], known[teams[who]])
+    return kept, place[keep], np.array(roles), teams, shirts
 
 
 def _sides(people, place, role, team) -> tuple[np.ndarray, np.ndarray]:

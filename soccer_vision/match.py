@@ -362,10 +362,11 @@ class Ends:
         if len(np.unique(seen[:, 4:], axis=0)) < 2:
             return {}
         shot, at_left, vote, count, shirt = seen[:, 0].astype(int), seen[:, 1] > 0, seen[:, 2], seen[:, 3], seen[:, 4:]
-        found = KMeans(2, n_init=5, random_state=0).fit(shirt, sample_weight=count)
         # one shirt is brighter under a lamp or in the sun, but keeps its colour
-        off = np.linalg.norm((shirt - found.cluster_centers_[found.labels_]) * [LIGHT_COUNTS, 1, 1], axis=1)
-        if np.linalg.norm(np.subtract(*found.cluster_centers_)) < KEEPERS_APART:
+        shirt = shirt * [LIGHT_COUNTS, 1, 1]
+        found = KMeans(2, n_init=5, random_state=0).fit(shirt, sample_weight=count)
+        off = np.linalg.norm(shirt - found.cluster_centers_[found.labels_], axis=1)
+        if np.linalg.norm(np.subtract(*found.cluster_centers_) / [LIGHT_COUNTS, 1, 1]) < KEEPERS_APART:
             return {}
         sure = off < SAME_KEEPER
         told, agrees = sure & (vote >= 0), found.labels_ == vote

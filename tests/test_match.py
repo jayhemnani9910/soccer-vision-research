@@ -449,8 +449,11 @@ def test_goalkeepers_shirts_that_say_nothing_for_sure(monkeypatch):
     assert Ends(*goalkeepers(*plain, cuts=[])).keepers == {}
     # under a lamp the same shirt is brighter, but another colour is another shirt
     lit, other = [YELLOW[0] + 45, *YELLOW[1:]], [YELLOW[0], YELLOW[1] + 45, YELLOW[2]]
-    for shirt, told in (lit, True), (other, False):
-        assert (4 in Ends(*goalkeepers(*plain, (400, shirt, -1), cuts=cuts)).keepers) == told
+    for shirt, told in (lit, 0), (other, None):
+        assert Ends(*goalkeepers(*plain, (400, shirt, -1), cuts=cuts)).keepers.get(4) == told
+    # nor does the light decide between two shirts of about one brightness
+    plain = [(0, [100.0, 90, 80], -1), (100, [100.0, 90, 80], -1), (200, [160.0, 107, 80], 1), (300, [160.0, 107, 80], 1)]
+    assert Ends(*goalkeepers(*plain, (400, [135.0, 90, 80], -1), cuts=cuts)).keepers.get(4) in (0, None)
 
 
 def test_a_spare_ball_beside_the_pitch_is_not_the_ball(clip, fits, squad):

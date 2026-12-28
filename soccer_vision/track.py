@@ -59,9 +59,9 @@ class CutFinder:
     def __init__(self, rate: float):
         self.last = None
         self.shaking = deque([0.0], CUT_BEFORE)
-        self.before = deque(maxlen=max(2, round(SLOW_CUT_S * rate) + 1))  # grey picture and colours
-        self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
         self.half = max(1, round(FADE_S * rate))
+        self.before = deque(maxlen=max(2 * self.half + 1, round(SLOW_CUT_S * rate) + 1))  # grey picture and colours
+        self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
 
     def __call__(self, image: np.ndarray) -> bool:
         small = cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA)
@@ -85,7 +85,8 @@ class CutFinder:
         """In a fade the picture halfway is a mix of the one before and the one after. In a pan it is not."""
         if len(self.before) <= 2 * self.half:
             return False
-        old, middle, new = (cv2.GaussianBlur(self.before[i][0], (0, 0), 1.5) for i in (-1 - 2 * self.half, -1 - self.half, -1))
+        sharp = [self.before[i][0] for i in (-1 - 2 * self.half, -1 - self.half, -1)]
+        old, middle, new = (cv2.GaussianBlur(picture, (0, 0), 1.5) for picture in sharp)
         if np.abs(new - old).mean() < FADE_CHANGE:
             return False
         change, half = new - old, middle - old
@@ -93,7 +94,7 @@ class CutFinder:
         share = (half * change).sum() / size
         if abs(share - 0.5) > 0.2 or ((half - share * change) ** 2).sum() > FADE_LEFT * size:
             return False
-        return self._align(old, new) < CUT_ALIGN
+        return self._align(sharp[0], sharp[2]) < CUT_ALIGN
 
     def _align(self, a: np.ndarray, b: np.ndarray) -> float:
         # copies, as OpenCV 5.0 writes into the pictures it is given

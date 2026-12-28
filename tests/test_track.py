@@ -111,5 +111,7 @@ def test_a_fade_between_two_shots_of_the_same_grass():
     one, two = big[:, :160].copy(), big[:, 600:760].copy()
     fade = [cv2.addWeighted(one, 1 - k / 8, two, k / 8, 0) for k in range(1, 8)]
     assert len(found := cuts_in([one] * 20 + fade + [two] * 20)) == 1 and 20 < found[0] < 32
-    pan = [big[:, 4 * n : 4 * n + 160].copy() for n in range(100)]
-    assert cuts_in(pan) == []
+    for speed in (1, 2, 4):
+        assert cuts_in([big[:, speed * n : speed * n + 160].copy() for n in range(100)]) == []
+    is_cut = CutFinder(2)
+    assert any([is_cut(picture) for picture in (one, one, one, fade[3], two, two)])

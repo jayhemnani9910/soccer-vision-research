@@ -167,6 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, RuntimeError, OSError) as e:
         print(f"soccer-vision: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("soccer-vision: stopped. The same command goes on where it was, as far as that was saved", file=sys.stderr)
+        return 130
     except sqlite3.Error as e:
         print(f"soccer-vision: the results could not be read or written ({e})", file=sys.stderr)
         return 1

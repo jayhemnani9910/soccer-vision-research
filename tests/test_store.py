@@ -145,3 +145,12 @@ def test_sound_that_cannot_be_written_is_left_out(video, tmp_path):
     assert open_clip(tmp_path / "a.mp4").stop == 75
     event = {"time": 1.0, "team": "A", "player": 1, "event": "pass"}
     assert len(list(cut_clips(film, (320, 180), [event], tmp_path / "clips", 1, 1))) == 1
+
+
+def test_ctrl_c_gives_a_message(result, monkeypatch, capsys):
+    def stopped(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("soccer_vision.store.open_result", stopped)
+    assert cli.main(["events", str(result)]) == 130
+    assert "same command goes on" in capsys.readouterr().err

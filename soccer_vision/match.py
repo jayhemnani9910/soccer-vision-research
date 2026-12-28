@@ -13,7 +13,7 @@ from .ball import LEAST, BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
 from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours
-from .teams import KNOWN_TIMES, split_by_shirt, sure_number, taken_for_referees, team_colours
+from .teams import split_by_shirt, sure_number, taken_for_referees, team_colours
 from .track import People, rows_by
 from .video import Clip
 
@@ -115,12 +115,11 @@ def assemble(
         odd, own = judge_shirts(people, colours)
         role = np.where(own & taken_for_referees(people, team, own)[team], PLAYER, role)
         role, team = _odd_roles(people, place, role, odd, clip.rate), np.where(odd, -1, team)
-    people, place, role, team, shirt, read = _join(people, place, role, team, read, clip, cuts)
+    people, place, role, team, shirt = _join(people, place, role, team, read, clip, cuts)
     if colours is not None:
         colours = shown_colours(people, team, colours)
     ends = Ends(people, place, role, team, colours, cuts, clip.fps)
     team = _keeper_teams(people, place, role, team, ends)
-    shirt = _known_numbers(people, team, shirt, read)
     candidates = _with_people(candidates, people, cuts)
     ball = ball_path(_without_spare_balls(candidates, cameras, people, place, clip, cuts), clip.width, clip.fps, clip.step, cuts)
     # a ball in the air is seen against ground further away, often outside the pitch
@@ -265,7 +264,7 @@ def _odd_roles(people, place, role, odd, rate):
 def _join(people, place, role, team, read, clip, cuts):
     """Join pieces of one person, drop what is not a player or referee, and number the rest from 1."""
     if not len(people):
-        return people, place, np.zeros(1, int), np.full(1, -1), np.zeros(1, int), read
+        return people, place, np.zeros(1, int), np.full(1, -1), np.zeros(1, int)
     group = np.where(role == PLAYER, team, 1 + role)
     shirt = np.zeros(len(role), int)
     for t, rows in rows_by(people.track).items():
@@ -286,18 +285,7 @@ def _join(people, place, role, team, read, clip, cuts):
         shirts.append(sure_number(read[rows]) if role[old] != REFEREE else 0)
     keep = number >= 0
     kept = People(people.frame[keep], number[keep], *(getattr(people, f)[keep] for f in ("box", "score", "role", "shirt")))
-    return kept, place[keep], np.array(roles), np.array(teams), np.array(shirts), read[keep]
-
-
-def _known_numbers(people, team, shirt, read) -> np.ndarray:
-    """In a long video the numbers of a team become known. Then a weaker look at one of them is enough."""
-    shirt = shirt.copy()
-    known = [np.flatnonzero(np.bincount(shirt[(team == t) & (shirt > 0)], minlength=100) >= KNOWN_TIMES) for t in (0, 1)]
-    if any(map(len, known)):
-        for who, rows in rows_by(people.track).items():
-            if team[who] >= 0 and not shirt[who]:
-                shirt[who] = sure_number(read[rows], known[team[who]])
-    return shirt
+    return kept, place[keep], np.array(roles), np.array(teams), np.array(shirts)
 
 
 def _sides(people, place, role, team) -> tuple[np.ndarray, np.ndarray]:

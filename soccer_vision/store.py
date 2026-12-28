@@ -15,6 +15,7 @@ from .weights import WEIGHTS
 
 FILE = "match.db"
 ANNOTATED = "annotated.mp4"
+CLIPS = "clips"
 TABLES = """
 CREATE TABLE info (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE cuts (frame INTEGER, time REAL);

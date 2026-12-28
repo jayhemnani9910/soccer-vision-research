@@ -54,3 +54,22 @@ def test_clips_say_what_is_wrong(result, capsys):  # noqa: F811
     assert cli.main(["clips", str(result)]) == 1
     assert "The video is no longer at match.mp4" in capsys.readouterr().err
     assert cli.main(["clips", str(result), "--before", "-1"]) == 1
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_clip_is_right_when_the_sound_starts_first(filmed, tmp_path):
+    """The picture starts a second after the sound, and events are timed by the picture."""
+    late = tmp_path / "late.mkv"
+    ffmpeg("-itsoffset", 1, "-i", tmp_path / "silent.mp4", "-f", "lavfi", "-i", "sine=d=9", "-map", "0:v", "-map", "1:a", late)
+    with sqlite3.connect(filmed / "match.db") as db:
+        db.execute("UPDATE info SET value = ? WHERE key = 'video'", [json.dumps(str(late))])
+    assert cli.main(["clips", str(filmed), "--type", "shot", "--before", "2", "--after", "1"]) == 0
+    clip = next((filmed / "clips").iterdir())
+    assert abs(light(clip, 50) - light(tmp_path / "silent.mp4", 150)) < 2
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_folder_that_looks_like_a_link(filmed, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["clips", str(filmed), "--type", "shot", "-o", "derby-2:1"]) == 0
+    assert len(list((tmp_path / "derby-2:1").iterdir())) == 1

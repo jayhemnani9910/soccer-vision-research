@@ -14,7 +14,7 @@ def clock(seconds: float) -> str:
 def _analyze(args) -> None:
     from .analyze import analyze
     from .draw import draw
-    from .store import ANNOTATED
+    from .store import ANNOTATED, CLIPS
 
     out = Path(args.out)
     match, path = analyze(args.source, out, args.start, args.duration, args.device, args.quick)
@@ -24,6 +24,8 @@ def _analyze(args) -> None:
     print()
     _show(argparse.Namespace(result=path))
     print(f"\nSaved in {out}")
+    if (out / CLIPS).is_dir():
+        print(f"{out / CLIPS} still holds clips of an earlier result")
 
 
 def _show(args) -> None:
@@ -77,13 +79,14 @@ def _events(args) -> None:
 
 def _clips(args) -> None:
     from .clips import cut_clips
-    from .store import open_result, read_info
+    from .store import CLIPS, open_result, read_info
 
     if args.before < 0 or args.after <= 0:
         raise ValueError("--before must be 0 or more seconds, --after more than 0")
     db = open_result(args.result)
     info = read_info(db)
-    folder = Path(args.out) if args.out else _folder(args.result) / "clips"
+    # a full path: ffmpeg takes a name like "derby-2:1" for a web address
+    folder = (Path(args.out) if args.out else _folder(args.result) / CLIPS).resolve()
     for path in cut_clips(Path(info["video"]), info["size"], _find_events(db, args), folder, args.before, args.after):
         print(path, flush=True)
 

@@ -333,12 +333,24 @@ def test_recordings_joined_into_one_file(tmp_path, lengths):
             part = tmp_path / f"{n}.ts"
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=s=160x96:r=25:d={length}", "-pix_fmt", "yuv420p", part], check=True)
             joined.write(part.read_bytes())
-    for start, duration in ((0, None), (1, None), (0, 11), (9, 1)):
+    # also for a part before the second one: a jump by time can land in either
+    for start, duration in ((0, None), (1, None), (0, 11), (9, 1), (1, 2)):
         with pytest.raises(ValueError, match=f"joined .* {lengths[0]}.0 s.*ffmpeg -i"):
             open_clip(film, start, duration)
-    assert len(list(open_clip(film, 1, 2).frames())) == 50  # all of it before the second part
     subprocess.run(["ffmpeg", "-v", "error", "-i", film, "-vf", "fps=25", tmp_path / "repaired.mp4"], check=True)
     assert abs(open_clip(tmp_path / "repaired.mp4").stop - 300) <= 2
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("gap", [0.6, 0.9])
+def test_a_short_dropout_is_not_a_seam(tmp_path, gap):
+    """The picture after a dropout is stored before a few from before it, so the clock seems to fall back."""
+    film = tmp_path / "film.mp4"
+    holed = ["-vf", f"select='not(between(t,30.2,{30.2 + gap}))'", "-fps_mode", "vfr", "-pix_fmt", "yuv420p"]
+    holed += ["-x264-params", "b-adapt=0:bframes=3:scenecut=0"]
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=60", *holed, film], check=True)
+    clip = open_clip(film)
+    assert clip.stop == len(list(clip.frames())) > 1750
 
 
 @pytest.mark.parametrize("page", ["match.mp4", "watch.html"])

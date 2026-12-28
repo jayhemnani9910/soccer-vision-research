@@ -16,6 +16,9 @@ CUT_BEFORE = 4  # frames
 CUT_COLOURS = 0.3  # share of the picture in other colours; the frames of a shaky close-up stayed under 0.28
 SLOW_CUT_S = 0.5  # a wipe or fade: no frame jumps, but after this long most of the picture has other colours
 SLOW_CUT = 0.7  # found 141 of 142 edges of replay logos in a whole match
+FADE_S = 0.16  # to the middle of a fade and as long again
+FADE_CHANGE = 14.0  # mean change in grey level over both halves
+FADE_LEFT = 0.1  # share of the change that a mix of both ends does not explain; fades left 0.10 at most, fast pans 0.11 and up
 SHIRT_MIN_PIXELS = 40
 GRASS_LIKE = 10  # Lab a and b: green this close to the grass at someone's feet is grass, other green may be a shirt
 GREEN_SHIRT = 0.3  # this much of such green makes a green shirt
@@ -58,12 +61,13 @@ class CutFinder:
         self.shaking = deque([0.0], CUT_BEFORE)
         self.before = deque(maxlen=max(2, round(SLOW_CUT_S * rate) + 1))  # grey picture and colours
         self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
+        self.half = max(1, round(FADE_S * rate))
 
     def __call__(self, image: np.ndarray) -> bool:
         small = cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA)
         last, self.last = self.last, cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
         self.before.append((self.last, _colours(small)))
-        if last is None or not (self._jumps(last) or self._slowly_changed()):
+        if last is None or not (self._jumps(last) or self._slowly_changed() or self._faded()):
             return False
         now = self.before.pop()
         self.before.clear()
@@ -75,6 +79,20 @@ class CutFinder:
         if len(self.before) < self.before.maxlen or _other_colours(old_colours, new_colours) < SLOW_CUT:
             return False
         # when the camera adapts to sun or shade all colours change, but the picture stays where it was
+        return self._align(old, new) < CUT_ALIGN
+
+    def _faded(self) -> bool:
+        """In a fade the picture halfway is a mix of the one before and the one after. In a pan it is not."""
+        if len(self.before) <= 2 * self.half:
+            return False
+        old, middle, new = (cv2.GaussianBlur(self.before[i][0], (0, 0), 1.5) for i in (-1 - 2 * self.half, -1 - self.half, -1))
+        if np.abs(new - old).mean() < FADE_CHANGE:
+            return False
+        change, half = new - old, middle - old
+        size = (change * change).sum()
+        share = (half * change).sum() / size
+        if abs(share - 0.5) > 0.2 or ((half - share * change) ** 2).sum() > FADE_LEFT * size:
+            return False
         return self._align(old, new) < CUT_ALIGN
 
     def _align(self, a: np.ndarray, b: np.ndarray) -> float:

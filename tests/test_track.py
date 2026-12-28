@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 from conftest import people, person
 
@@ -101,3 +102,14 @@ def test_a_logo_wiped_in_around_a_replay():
 def test_the_camera_adapting_to_shade_is_not_a_cut():
     picture = scene(1, (60, 150, 90))
     assert cuts_in([np.uint8(picture * light) for light in np.linspace(1, 0.45, 25)]) == []
+
+
+def test_a_fade_between_two_shots_of_the_same_grass():
+    """The colours stay the same, so only the mix of two pictures gives it away."""
+    big = np.random.default_rng(5).integers(20, 200, (12, 60), np.uint8)
+    big = cv2.cvtColor(cv2.resize(big, (900, 180), interpolation=cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR)
+    one, two = big[:, :160].copy(), big[:, 600:760].copy()
+    fade = [cv2.addWeighted(one, 1 - k / 8, two, k / 8, 0) for k in range(1, 8)]
+    assert len(found := cuts_in([one] * 20 + fade + [two] * 20)) == 1 and 20 < found[0] < 32
+    pan = [big[:, 4 * n : 4 * n + 160].copy() for n in range(100)]
+    assert cuts_in(pan) == []

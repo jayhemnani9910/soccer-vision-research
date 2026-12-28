@@ -101,7 +101,7 @@ What it does not do:
 
 ## How it works
 
-1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. They are left out of close-ups, so the ball is often not marked there. A yellow ball is noticed at the start and handled.
+1. A YOLO26 football detector finds people in every frame. For the ball, two more models help: one for tiny balls, and WASB, which looks at three frames at once. They are left out of close-ups, so the ball is often not marked there. A yellow ball is noticed at the start and handled. An orange winter ball will mostly be missed: no real footage was at hand, but a yellow ball painted orange was hardly found.
 2. BoT-SORT follows people from frame to frame, starting again at each camera cut.
 3. PnLCalib fits a camera to the pitch lines, which turns pixels into metres.
 4. PARSeq, a reader for any text, reads the numbers on the shirts. A number counts when several looks agree.

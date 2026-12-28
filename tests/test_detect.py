@@ -1,4 +1,6 @@
 import time
+from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -32,6 +34,42 @@ def test_repaints_only_for_a_yellow_ball(video, plain, repainted, expected):
     detector = Fake()
     find_ball_colour(open_clip(video), detector)
     assert detector.repaint is expected
+
+
+def test_a_yellow_ball_is_known_by_the_pictures_that_tell(video):
+    """In a highlights video most pictures have no ball, and what looks like one is as good in both colours."""
+    def repaints(*told):
+        class Fake:
+            repaint = False
+            at = {False: 0, True: 0}
+
+            def look(self, images):
+                first = self.at[self.repaint]
+                self.at[self.repaint] += len(images)
+                scores = [told[n][self.repaint] if n < len(told) else 0.3 for n in range(first, first + len(images))]
+                return [FrameBoxes(np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), np.array([[5, 5, s]])) for s in scores]
+
+        detector = Fake()
+        find_ball_colour(open_clip(video), detector)
+        return detector.repaint
+
+    yellow, white = (0.1, 0.7), (0.7, 0.1)
+    assert repaints(*[yellow] * 5)
+    assert not repaints(yellow, yellow)
+    assert repaints(*[yellow] * 5, white, white)
+    assert not repaints(*[yellow] * 5, *[white] * 5)
+    assert not repaints(*[(0.55, 0.6)] * 20)  # a white ball that is a little yellow in the light
+
+
+def test_a_longer_video_is_looked_at_more(video, monkeypatch):
+    asked = []
+    monkeypatch.setattr("soccer_vision.detect.samples", lambda clip, count: asked.append(count) or iter(()))
+    clip = open_clip(video)
+    for seconds in (120, 121):
+        detector = SimpleNamespace(repaint=True)
+        find_ball_colour(replace(clip, stop=int(clip.start + seconds * clip.fps)), detector)
+        assert detector.repaint is False
+    assert asked == [40, 80]
 
 
 def test_samples_are_spread(video):

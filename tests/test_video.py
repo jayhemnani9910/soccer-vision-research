@@ -1,18 +1,15 @@
 import dataclasses
 import shutil
 import subprocess
+import sys
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
 
-from soccer_vision.detect import detect
-from soccer_vision.motion import Motion
-from soccer_vision.pitch import find_pitch
 from soccer_vision.track import CutFinder
 from soccer_vision.video import ahead, download, is_link, open_clip, with_progress
 
@@ -373,14 +370,41 @@ def test_the_sound_is_fetched_too(tmp_path, monkeypatch, picture, sound, chosen)
     assert asked[0]["merge_output_format"] == "mp4"
 
 
-def test_a_model_that_fails_leaves_no_thread_behind(video):
-    """Python crashed at the end when one was still reading the video, after the message was shown."""
-    def fails(*_):
-        raise RuntimeError("out of memory")
+@pytest.mark.parametrize("where", ["detector", "motion", "progress", "pitch model", "camera fit", "number reader"])
+def test_python_ends_cleanly_after_an_error(tmp_path, where):
+    """It crashed at the end when a thread was still reading the video, after the message was shown."""
+    long = tmp_path / "long.mp4"
+    writer = cv2.VideoWriter(str(long), cv2.VideoWriter_fourcc(*"mp4v"), 25, (640, 360))
+    for n in range(1500):
+        writer.write(np.full((360, 640, 3), n % 200, np.uint8))
+    writer.release()
+    script = f"""
+import sys
+import numpy as np
+from types import SimpleNamespace as Fake
+from soccer_vision import cli, detect, numbers, pitch, video
+from soccer_vision.track import People
 
-    clip = open_clip(video)
-    before = set(threading.enumerate())
-    for work in lambda: list(detect(clip, fails, Motion())), lambda: find_pitch(clip, SimpleNamespace(markings=fails)):
-        with pytest.raises(RuntimeError, match="out of memory") as caught:
-            work()
-        assert set(threading.enumerate()) == before, caught
+where = {where!r}
+def fails(*_, **__):
+    raise RuntimeError("out of memory")
+def work(args):
+    clip = video.open_clip({str(long)!r})
+    if where in ("detector", "motion", "progress"):
+        if where == "progress":
+            video.time = Fake(monotonic=iter([0, 0, 99]).__next__)
+            video.print = fails
+        motion = fails if where == "motion" else lambda image: np.eye(3)
+        list(video.ahead(detect.detect(clip, fails if where == "detector" else lambda images, moves: images, motion)))
+    elif where == "number reader":
+        rows = 1500
+        people = People(np.arange(rows), np.ones(rows, int), np.tile([10.0, 10, 60, 150], (rows, 1)), np.ones(rows), np.zeros(rows, int), np.zeros((rows, 3)))
+        numbers.read_numbers(clip, people, fails)
+    else:
+        found = lambda images: [(1, 2)] * len(images)
+        pitch.find_pitch(clip, Fake(markings=fails if where == "pitch model" else found, fit=fails))
+cli._show = work
+sys.exit(cli.main(["show", "x"]))
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60)
+    assert (done.returncode, done.stderr.strip()) == (1, "soccer-vision: out of memory")

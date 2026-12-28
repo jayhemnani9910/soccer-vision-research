@@ -1,6 +1,5 @@
 """People and ball in every frame, with a ready-made football detector."""
 
-from contextlib import closing
 from dataclasses import dataclass
 from itertools import islice
 
@@ -118,7 +117,7 @@ def detect(clip: Clip, detector: Detector, motion: Motion, start: int | None = N
     pictures = clip.frames(first=start) if start else clip.frames()
     # three things at once: reading, how the camera moves, and the models
     frames = ahead((n, image, motion(image)) for n, image in ahead(pictures))
-    with closing(with_progress(frames, clip)) as frames:
-        while batch := list(islice(frames, BATCH)):
-            numbers, images, moves = zip(*batch)
-            yield from zip(numbers, images, detector(list(images), list(moves)))
+    frames = with_progress(frames, clip)
+    while batch := list(islice(frames, BATCH)):
+        numbers, images, moves = zip(*batch)
+        yield from zip(numbers, images, detector(list(images), list(moves)))

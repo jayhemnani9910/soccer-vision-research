@@ -1,5 +1,6 @@
 """Reading video files, and fetching a link with yt-dlp."""
 
+import atexit
 import contextlib
 import hashlib
 import json
@@ -164,6 +165,17 @@ def first_picture_s(path: str | Path) -> float:
     return float(starts["streams"][0].get("start_time", 0)) - float(starts["format"].get("start_time", 0))
 
 
+_running = []  # the threads of `ahead`, the outer one first when one reads from another
+
+
+@atexit.register
+def _stop_reading() -> None:
+    """After an error the traceback can hold on to some of them, and Python crashes when it ends while one reads a video."""
+    for stop, thread in _running[:]:
+        stop.set()
+        thread.join()
+
+
 def ahead(items: Iterator, size: int = 8) -> Iterator:
     """The same items, but fetched in a second thread, so the next one is ready when it is asked for."""
     ready, stop, end = queue.Queue(size), threading.Event(), object()
@@ -188,6 +200,7 @@ def ahead(items: Iterator, size: int = 8) -> Iterator:
 
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
+    _running.append((stop, thread))
     try:
         while True:
             item, error = ready.get()
@@ -199,6 +212,7 @@ def ahead(items: Iterator, size: int = 8) -> Iterator:
     finally:
         stop.set()
         thread.join()
+        _running.remove((stop, thread))
 
 
 def with_progress(frames: Iterator, clip: Clip, every_s: float = 15) -> Iterator:

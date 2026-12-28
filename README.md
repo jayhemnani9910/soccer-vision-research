@@ -59,26 +59,26 @@ The 4 minutes have 25 pictures a second and are the best of two runs, with other
 
 Use footage from one main camera high beside the pitch, as on TV. Then:
 
-These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect a little less on your video.
+These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect less on your video, above all for the ball: see the last column.
 
-| | Normal | `--quick` |
-|---|---|---|
-| People found | 93% | 92% |
-| Boxes that are really a person | 95% | 96% |
-| Right role (player, goalkeeper, referee) | 99% | 98% |
-| Right team | 97% | 97% |
-| Right team, goalkeepers only | 84% | 75% |
-| Following a person (HOTA, 0 to 1) | 0.62 | 0.61 |
-| Ball found | 74% | 65% |
-| Ball in the right spot when shown | 88% | 87% |
-| People given a place on the pitch | 98% | 98% |
-| Error of that place, middle value | 0.6 m | 0.6 m |
-| Passes reported at the right moment | 51 of 60 | 49 of 60 |
-| ... and for the right team | 41 of 60 | 42 of 60 |
+| | Normal | `--quick` | Normal, only the 9 clips not used for tuning |
+|---|---|---|---|
+| People found | 93% | 92% | 93% |
+| Boxes that are really a person | 95% | 96% | 95% |
+| Right role (player, goalkeeper, referee) | 98% | 98% | 98% |
+| Right team | 97% | 97% | 98% |
+| Right team, goalkeepers only | 83% | 77% | 99% |
+| Following a person (HOTA, 0 to 1) | 0.62 | 0.61 | 0.60 |
+| Ball found | 73% | 67% | 64% |
+| Ball in the right spot when shown | 91% | 91% | 87% |
+| People given a place on the pitch | 98% | 98% | 100% |
+| Error of that place, middle value | 0.6 m | 0.6 m | 0.6 m |
+| Passes reported at the right moment | 51 of 60 | 49 of 60 | 12 of 14 |
+| ... and for the right team | 41 of 60 | 43 of 60 | 6 of 14 |
 
-- Clips differ a lot: the ball was found in 39% to 97% of its frames.
-- The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 140 for these 60.
-- Frames where the ball is shown but has no label (434 of them) are not counted.
+- Clips differ a lot: the ball was found in 38% to 97% of its frames.
+- The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 139 for these 60.
+- Frames where the ball is shown but has no label (286 of them) are not counted.
 
 Measure it yourself with `evaluation/score.py`.
 
@@ -94,7 +94,7 @@ What it does not do:
 - The number on the shirt (`A73 #10`, `shirt_number` in the table `players`) is only there when it could be read: for 190 of 439 players in 16 clips the tool was tuned on, and 180 of those 190 were right. In two highlights videos that were not used for this, 120 were checked by eye and 115 were right. In a whole match, 1,580 pieces of players' paths got a number, and 37 of those were numbers nobody on the pitch wore. The shape of the digits matters: Portugal's 11 was hardly ever read there, and sometimes taken for a 7. Only 410 of the 1,072 events there, and 5 of the 29 shots, have a number, so `--number` finds some of a player's events, not all; it says how many have none. It takes a few looks at someone's back. A 1 is never given: it was read often and was always half a number or a stripe. Where two players of a team were mixed up, the number can belong to the other one.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
 - Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, one of about 60 listed shots was a replay.
-- Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over a whole match with its close-ups 61%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
+- Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over two whole matches with their close-ups 63% and 50%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
 - Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
 - One video at a time: no playlists, no live streams.
 - "At the ball" is not the official possession figure.

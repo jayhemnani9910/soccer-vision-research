@@ -323,8 +323,9 @@ def test_sound_that_ends_a_little_later(video, tmp_path):
         open_clip(longer, 3.2)
 
 
-def test_two_links_with_the_same_file_name(tmp_path):
-    """Direct links are often all called match.mp4. The second gave the video of the first."""
+@pytest.mark.parametrize("page", ["match.mp4", "watch.html"])
+def test_two_links_with_the_same_file_name(tmp_path, page):
+    """Direct links are often all called match.mp4, and the pages of a site can share a title. The second gave the video of the first."""
     class Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -332,9 +333,10 @@ def test_two_links_with_the_same_file_name(tmp_path):
     for name in ("one", "two"):
         (tmp_path / "site" / name).mkdir(parents=True)
         (tmp_path / "site" / name / "match.mp4").write_bytes(name.encode() * 1000)
+        (tmp_path / "site" / name / "watch.html").write_text("<title>Club TV</title><video src='match.mp4'></video>")
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=tmp_path / "site")) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        links = [f"http://127.0.0.1:{server.server_port}/{name}/match.mp4" for name in ("one", "two")]
+        links = [f"http://127.0.0.1:{server.server_port}/{name}/{page}" for name in ("one", "two")]
         got = [download(link, tmp_path / "out") for link in links]
         server.shutdown()
     assert [path.read_bytes()[:3] for path in got] == [b"one", b"two"]

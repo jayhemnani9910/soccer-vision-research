@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
       - name: Install
         run: pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple -e ".[dev]"
       # No model files are downloaded here: the tests cover everything around the models

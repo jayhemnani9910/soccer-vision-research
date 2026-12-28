@@ -26,6 +26,7 @@ soccer-vision analyze match.mp4 -o out --start 600 --duration 60     # one minut
 soccer-vision analyze match.mp4 -o out --quick                  # faster, finds the ball less often
 soccer-vision show out                                          # the summary again
 soccer-vision events out --type shot --team A                   # list events
+soccer-vision clips out --type shot                             # cut every shot out as a short video
 soccer-vision export out                                        # CSV files
 ```
 
@@ -34,6 +35,8 @@ The folder then holds:
 - `annotated.mp4`: the video with players, ball, events and a small pitch map drawn on it.
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete.
+
+`clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept, but a video fetched from a link has none.
 
 Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so every event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.
 

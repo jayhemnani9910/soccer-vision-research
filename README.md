@@ -36,6 +36,8 @@ The folder then holds:
 - `match.db`: SQLite with the tables `players`, `positions`, `ball`, `events`, `cuts` and `info`.
 - `steps/`: the slow results, kept so a stopped run goes on where it was. Safe to delete. Delete it first in a folder that someone sent you: these files can run code when `analyze` opens them.
 
+YouTube changes often. If a link stops working, update yt-dlp (`pip install -U yt-dlp`), and install [Deno](https://deno.com), which yt-dlp wants for YouTube.
+
 `clips` cuts from the original video, from 6 seconds before an event to 4 after it (`--before`, `--after`), and needs ffmpeg. The sound is kept, but a video fetched from a link has none.
 
 Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so an event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.

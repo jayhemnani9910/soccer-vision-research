@@ -13,6 +13,8 @@ import numpy as np
 
 END_SLACK_S = 1.0
 CLOCK_SLACK_S = 0.5
+TRIES = 4  # for a download
+WAIT_S = 5
 REPAIR = "Repair it first: ffmpeg -i VIDEO -vf fps=25 repaired.mp4"
 
 
@@ -184,7 +186,15 @@ def download(url: str, folder: Path) -> Path:
                 raise ValueError(f"{url} is not one video: give the link of a single video")
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                 raise ValueError(f"{url} is a live stream: wait until it has ended")
-            info = ydl.extract_info(url, download=True)
+            for left in reversed(range(TRIES)):
+                try:
+                    info = ydl.extract_info(url, download=True)
+                    break
+                except yt_dlp.utils.DownloadError:
+                    # YouTube breaks off now and then; asked anew, it goes on from there
+                    if not left:
+                        raise
+                    time.sleep(WAIT_S)
         except yt_dlp.utils.DownloadError as e:
             raise ValueError(f"Cannot download {url}: {e}") from None
         return Path(ydl.prepare_filename(info))

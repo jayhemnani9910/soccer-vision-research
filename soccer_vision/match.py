@@ -12,7 +12,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 from .ball import LEAST, BallPath, ball_path
 from .ground import LENGTH, WIDTH, Fit, fill_between, steady, to_pitch
 from .rejoin import rejoin
-from .teams import GOALKEEPER, PLAYER, REFEREE, count_numbers, judge_shirts, settle_roles, shown_colours
+from .teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, settle_roles, shown_colours
 from .teams import split_by_shirt, sure_number, taken_for_referees, team_colours
 from .track import People, rows_by
 from .video import Clip
@@ -266,7 +266,6 @@ def _join(people, place, role, team, read, clip, cuts):
     if not len(people):
         return people, place, np.zeros(1, int), np.full(1, -1), np.zeros(1, int)
     group = np.where(role == PLAYER, team, 1 + role)
-    read = count_numbers(people, read, role)
     shirt = np.zeros(len(role), int)
     for t, rows in rows_by(people.track).items():
         shirt[t] = sure_number(read[rows]) if role[t] != REFEREE else 0

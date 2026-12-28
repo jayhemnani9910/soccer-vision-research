@@ -37,12 +37,11 @@ def test_a_number_needs_looks_that_agree():
 
 def test_the_match_knows_the_numbers(clip, fits, squad):
     read = np.zeros((len(squad), 2))
-    for track, number in ((2, 23), (3, 1), (20, 1), (30, 5)):
+    for track, number in ((2, 23), (20, 31), (30, 5)):
         read[np.flatnonzero(squad.track == track)[::10]] = number, 0.9
     match = assemble(clip, squad, [], {}, fits, [], read=read)
     found = {int(match.shirt[p]): tuple(np.median(match.place[match.people.track == p], axis=0).round()) for p in np.flatnonzero(match.shirt)}
-    # a 1 only counts on the goalkeeper, and the number on a referee is none
-    assert found == {23: (-34, -5), 1: (-50, 0)}
+    assert found == {23: (-34, -5), 31: (-50, 0)}  # the number on a referee is none
 
 
 def test_every_person_is_looked_at_now_and_then(video):
@@ -54,9 +53,10 @@ def test_every_person_is_looked_at_now_and_then(video):
 
     def reader(looks):
         asked.append(looks.shape)
-        return np.eye(100)[np.full(len(looks), 8)] * 0.9
+        return np.eye(100)[np.where(np.arange(len(looks)) < 6, 8, 1)] * 0.9
 
     read = read_numbers(clip, standing, reader)
-    assert np.flatnonzero(read[:, 1]).tolist() == np.flatnonzero((standing.track == 0) & (standing.frame % 10 == 0)).tolist()
+    # the last two looks say 1, which is not believed
+    assert np.flatnonzero(read[:, 1]).tolist() == np.flatnonzero((standing.track == 0) & (standing.frame % 10 == 0))[:6].tolist()
     assert set(read[read[:, 1] > 0, 0]) == {8}
     assert asked == [(8, len(LOOKS), 32, 128, 3)]

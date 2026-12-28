@@ -148,13 +148,6 @@ def shown_colours(people: People, team: np.ndarray, colours: np.ndarray) -> np.n
     return shown
 
 
-def count_numbers(people: People, read: np.ndarray, role: np.ndarray) -> np.ndarray:
-    """Per row the number read on the shirt and its chance, without those that say nothing: a 1 is nearly always half a number
-    or a stripe, except on a goalkeeper."""
-    counts = (read[:, 0] != 1) | (role[people.track] == GOALKEEPER)
-    return read * counts[:, None]
-
-
 def sure_number(read: np.ndarray) -> int:
     """The number that some looks at one shirt agree on, 0 when they do not."""
     total = np.bincount(read[:, 0].astype(int), read[:, 1], minlength=100)

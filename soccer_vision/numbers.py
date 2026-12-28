@@ -18,6 +18,7 @@ LEAST_HIGH = 40  # pixels; the number on a smaller person cannot be read
 LOOKS = ((0.18, 0.48, 0.18, 0.82), (0.15, 0.45, 0.22, 0.78), (0.17, 0.42, 0.28, 0.72), (0.12, 0.40, 0.22, 0.78))
 GLANCE = 0.1  # chance of the best number in the first look below which the others are not taken: 57% of all people
 LEAST = 0.3  # chance below which a number is not written down
+NEVER = 1  # read 717 times in 16 labelled clips and never right: half a number, or a stripe
 BATCH = 32  # pictures of the video at a time
 
 
@@ -87,5 +88,5 @@ def read_numbers(clip: Clip, people: People, reader: NumberReader) -> np.ndarray
         chance = reader(np.concatenate([looks for *_, looks in batch]))
         best = chance.argmax(1)
         sure = chance[np.arange(len(rows)), best]
-        read[rows] = np.column_stack([best, sure]) * (sure > LEAST)[:, None]
+        read[rows] = np.column_stack([best, sure]) * ((sure > LEAST) & (best != NEVER))[:, None]
     return read

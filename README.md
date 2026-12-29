@@ -59,34 +59,37 @@ The 4 minutes have 25 pictures a second and are the best of two runs, with other
 
 Use footage from one main camera high beside the pitch, as on TV.
 
-These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect less on your video, above all for the ball: see the last column.
+These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect less on your video, above all for the ball: see the last two columns. The three clips of the last one were scored once, when the tool was finished.
 
-| | Normal | `--quick` | Normal, only the 9 clips not used for tuning |
-|---|---|---|---|
-| People found | 93% | 92% | 93% |
-| Boxes that are really a person | 95% | 96% | 95% |
-| Right role (player, goalkeeper, referee) | 98% | 98% | 98% |
-| Right team | 97% | 97% | 98% |
-| Right team, goalkeepers only | 83% | 77% | 99% |
-| Following a person (HOTA, 0 to 1) | 0.62 | 0.61 | 0.60 |
-| Ball found | 73% | 67% | 64% |
-| Ball in the right spot when shown | 91% | 91% | 87% |
-| People given a place on the pitch | 98% | 98% | 100% |
-| Error of that place, middle value | 0.6 m | 0.6 m | 0.6 m |
-| Passes reported at the right moment | 51 of 60 | 49 of 60 | 12 of 14 |
-| ... and for the right team | 41 of 60 | 43 of 60 | 6 of 14 |
+| | Normal | `--quick` | Normal, only the 9 clips not used for tuning | Normal, 3 more clips kept for one last test |
+|---|---|---|---|---|
+| People found | 93% | 92% | 93% | 92% |
+| Boxes that are really a person | 95% | 96% | 95% | 94% |
+| Right role (player, goalkeeper, referee) | 98% | 98% | 98% | 98% |
+| Right team | 97% | 97% | 98% | 97% |
+| Right team, goalkeepers only | 83% | 77% | 99% | 96% |
+| Following a person (HOTA, 0 to 1) | 0.62 | 0.61 | 0.60 | 0.61 |
+| Ball found | 73% | 67% | 64% | 70% |
+| Ball in the right spot when shown | 91% | 91% | 87% | 83% |
+| People given a place on the pitch | 98% | 98% | 100% | 100% |
+| Error of that place, middle value | 0.6 m | 0.6 m | 0.6 m | 0.6 m |
+| ... and 9 in 10 are within | 1.6 m | 1.6 m | 1.5 m | 1.7 m |
+| Passes reported at the right moment | 51 of 60 | 49 of 60 | 12 of 14 | 10 of 10 |
+| ... and for the right team | 41 of 60 | 43 of 60 | 6 of 14 | 4 of 10 |
 
 - Clips differ a lot: the ball was found in 38% to 97% of its frames.
 - The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 139 for these 60.
 - Frames where the ball is shown but has no label (286 of them) are not counted.
+- **Do not rely on the team of a pass.** It was right for 35 of the 39 passes found in the clips the tool was tuned on, but only for 10 of the 22 in the 12 other clips.
+- Shots are missed too: of 22 shots tagged in the 28 clips, 13 were listed, and 1 of 3 in the last three clips. 2 shots were listed where there was none.
 
 Measure this table yourself with `evaluation/score.py`. The numbers below it were counted once, by hand or with scripts that are not kept here.
 
-Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots, all with the right team. Some of them are crosses or touches just before the shot; how many was not counted.
+Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. Other shots that were missed were not counted. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots, all with the right team. Some of them are crosses or touches just before the shot; how many was not counted.
 
 Highlights work too. In six videos of 3 to 10 minutes from La Liga, the Bundesliga, the Eredivisie and the Women's Super League, all 64 shots listed have the right team. Three of the six were used to correct mistakes in this, the other three were right at once.
 
-Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 93 of the 134 reported passes were at a moment tagged by hand, while 312 were played. `--quick` did as well there. In low sun, white shirts seen from their shaded side are sometimes put in the darker team; `show` warns when a team often has more than 11 people.
+Amateur wide-angle video is harder. On 12 minutes of it, from three [SoccerTrack](https://github.com/AtomScott/SoccerTrack) matches (two were used for tuning), 108 of the 134 reported passes were at a moment tagged by hand, while 313 were played. On 4 minutes of a fourth match, kept for the last test, it was 59 of 73, with 128 played. Of those 167 passes in all, 103 were given to the right team, 29 to the wrong one and 35 to none. Each video is a view cut out of a recording of the whole pitch, so that it follows the ball as a camera would. `--quick` did as well there. In low sun, white shirts seen from their shaded side are sometimes put in the darker team; `show` warns when a team often has more than 11 people.
 
 What it does not do:
 
@@ -94,7 +97,7 @@ What it does not do:
 - The number on the shirt (`A73 #10`, `shirt_number` in the table `players`) is only there when it could be read: for 190 of 439 players in 16 clips the tool was tuned on, and 180 of those 190 were right. In two highlights videos that were not used for this, 120 were checked by eye and 115 were right. In a whole match, 1,580 pieces of players' paths got a number, and 37 of those were numbers nobody on the pitch wore. The shape of the digits matters: Portugal's 11 was hardly ever read there, and sometimes taken for a 7. Only 410 of the 1,072 events there, and 5 of the 29 shots, have a number, so `--number` finds some of a player's events, not all; it says how many have none. It takes a few looks at someone's back. A 1 is never given: it was read often and was always half a number or a stripe. Where two players of a team were mixed up, the number can belong to the other one.
 - No goals, cards, corners or offsides. A model for those was tried and found none of the goals in the test clips, so it is not included.
 - Replays are not recognised as such, but events are left out when few people are in view, as in most replays. In two whole matches, one of about 60 listed shots was a replay.
-- Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over two whole matches with their close-ups 63% and 50%, on three amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
+- Worn or faint pitch lines mean no pitch positions. On TV clips nearly every frame was placed, over two whole matches with their close-ups 63% and 50%, on four amateur videos 72% to 89%, on a ground with faint lines 20%. `show` says how many.
 - Metres are for a pitch of 105 x 68 m. On a smaller pitch they are wrong.
 - One video at a time: no playlists, no live streams.
 - "At the ball" is not the official possession figure.

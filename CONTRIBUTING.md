@@ -8,8 +8,7 @@ I try to reply to issues within a few days.
 git clone https://github.com/jayhemnani9910/soccer-vision-research
 cd soccer-vision-research
 python -m venv .venv && source .venv/bin/activate
-pip install -e package/soccer_player_recognition pytest psutil ruff==0.17.4
-pip install -r yt/requirements.txt   # only if you work on yt/
+pip install -e ".[dev]" ruff==0.17.6
 ```
 
 A GPU is not needed for the tests. CPU PyTorch is enough.
@@ -18,18 +17,18 @@ A GPU is not needed for the tests. CPU PyTorch is enough.
 
 ```bash
 ruff check --select E9,F63,F7,F82 .
-cd package/soccer_player_recognition && python -m pytest tests -q -p no:cacheprovider
+python -m pytest -q
 ```
 
-The suite has known failures (62 on my GPU laptop, 73 on CPU-only CI), mostly tests for APIs that were never written. A PR should not add new failures. Fixing one of the old ones, either the code or a test that tests nothing real, is welcome.
+The tests use a made-up match with known answers and need no model files. When a change can alter what the tool finds, also run `evaluation/score.py` on labelled clips and put the before and after numbers in the PR.
 
 ## Style
 
-Match the code around your change. Keep PRs small and about one thing. If you add a demo, say in its output when the numbers come from synthetic data.
+Match the code around your change. Keep PRs small and about one thing. Do not add numbers that were not measured.
 
 ## Branches and PRs
 
-Branch from `master`, open a PR against `master`, and say what you ran to check it. CI runs lint, a yt smoke check and the tests on every push.
+Branch from `master`, open a PR against `master`, and say what you ran to check it. CI runs lint and the tests on every push.
 
 ## Bug reports
 

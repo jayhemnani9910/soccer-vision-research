@@ -1,0 +1,12 @@
+# The versions everything was measured with: pip install -c constraints.txt -e .
+# Not yt-dlp, which only fetches the video and has to be new
+numpy==2.4.6
+opencv-python==5.1.0.95
+scikit-learn==1.9.1
+scipy==1.17.1
+supervision==0.34.3
+timm==1.0.32
+torch==2.15.0
+torchvision==0.29.2
+trackers==2.7.1
+ultralytics==8.4.262

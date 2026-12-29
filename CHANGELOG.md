@@ -6,21 +6,25 @@ All notable changes to this project are documented here. The format is based on 
 
 ### Added
 
-- `yt/`: YouTube video analysis. Downloads a video, picks keyframes with OpenCV, asks a vision-language model (Qwen2-VL or OpenAI) to describe them, and stores the results in SQLite. `query_video.py` searches the database.
-- `package/soccer_player_recognition/`: draft package for player detection, segmentation, identification and classification, with demos, configs and a test suite.
-- Demo GIF of the keyframe step on a CC BY-SA clip.
-- CI on push and pull request: ruff error checks, a yt smoke check, the package tests.
-- `yt/.env.example`, CONTRIBUTING.md, issue and PR templates.
+- `soccer-vision`, one command line tool that finds players, ball, teams, pitch positions and ball events in a match video with ready-made models. Results go to SQLite, CSV and an annotated video.
+- Three models look for the ball, and every candidate is weighed by its trail and the people around it. A yellow ball is found too.
+- Shirt numbers, read where they are large enough, and joined to players and events.
+- `clips` cuts the moments out as short videos with sound, with `--drawn` also with rings and map. `events` and `clips` can be narrowed by type, team, shirt number and score.
+- A summary per team in `show`, and the goal a team attacks (`goal_x`) with every event.
+- `--quick`: a third to a half less time, for a ball that is found less often.
+- A stopped run goes on where it was, with the same result. A link is fetched only once.
+- Clear refusals for videos that would give wrong results: a frame rate that changes along the way, recordings joined into one file with a clock that starts again, live streams, playlists. Where ffmpeg can repair the file, the message says how.
+- Only one run at a time can write to a folder (not on Windows), and a `match.db` of another program is left alone.
+- `evaluation/score.py`, which scores the tool on labelled broadcast clips: people, roles, teams, ball, positions and passes.
+- Tests that need no model files, run in CI.
+- CONTRIBUTING.md, issue and PR templates.
 
 ### Changed
 
-- The package imports and pytest runs. Undefined names, import cycles, device fallbacks and demo output paths fixed.
-- Scripts that print synthetic results now say so. Hardcoded performance claims removed.
-- `yt/`: requirements parse with pip, frame-diff and scene grouping fixed, first frame kept, Qwen output decoding and OpenAI local images fixed.
-- README rewritten to say what runs and what is simulated.
-- `.gitignore` covers every `.env*` file except `.env.example`.
-- `yt/requirements.txt` uses `opencv-python-headless`, so the tool imports on servers without libGL.
+- README rewritten around the tool, with measured numbers only.
+- `.gitignore` covers every `.env*` file.
 
 ### Removed
 
-- Unused `requests` import in `yt/analyze_youtube_vlm.py`, which `yt/requirements.txt` did not install.
+- `package/`: the draft player recognition package, its demos, configs and chat transcripts. It had no trained weights, and most demos printed made-up numbers. Issues #8 and #9 were about it.
+- `yt/`: the older experiment that had a vision-language model describe keyframes of a YouTube video. The soccer tool does not need it. Issues #5, #6 and #7 were about it.

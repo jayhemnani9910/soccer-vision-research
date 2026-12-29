@@ -28,7 +28,6 @@ env/
 
 # Environment variables
 .env*
-!.env.example
 
 # IDE/Editor
 .vscode/
@@ -70,10 +69,6 @@ wget-log
 
 # Output directories
 outputs/
-vlm_outputs/
-
-# Written by ModelRegistry() in the working directory
-**/models/registry.json
 
 # Database
 *.db

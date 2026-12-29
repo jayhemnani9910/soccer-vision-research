@@ -59,7 +59,7 @@ The 4 minutes have 25 pictures a second and are the best of two runs, with other
 
 Use footage from one main camera high beside the pitch, as on TV.
 
-These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect less on your video, above all for the ball: see the last two columns. The three clips of the last one were scored once, when the tool was finished.
+These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect less on your video, above all for the ball: see the last two columns. On the 9 clips one early mistake was found and fixed, with the shirts of players in the shade. The three clips of the last column were scored once, when the tool was finished.
 
 | | Normal | `--quick` | Normal, only the 9 clips not used for tuning | Normal, 3 more clips kept for one last test |
 |---|---|---|---|---|

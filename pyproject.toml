@@ -16,6 +16,7 @@ dependencies = [
     "opencv-python!=5.0.*",  # it reads interlaced recordings from TV as black pictures
     "scikit-learn",
     "scipy",
+    "supervision",
     "timm",
     "torch>=2.6",
     "torchvision",

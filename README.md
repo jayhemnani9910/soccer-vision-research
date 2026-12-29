@@ -81,7 +81,7 @@ These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game
 - The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 139 for these 60.
 - Frames where the ball is shown but has no label (286 of them) are not counted.
 - **Do not rely on the team of a pass.** It was right for 35 of the 39 passes found in the clips the tool was tuned on, but only for 10 of the 22 in the 12 other clips.
-- Shots are missed too: of 22 shots tagged in the 28 clips, 13 were listed, and 1 of 3 in the last three clips. 2 shots were listed where there was none.
+- Shots are missed too: of 22 shots tagged in the 28 clips, 13 were listed, and 1 of 3 in the last three clips. 2 more were listed at moments without a tag.
 
 Measure this table yourself with `evaluation/score.py`. The numbers below it were counted once, by hand or with scripts that are not kept here.
 

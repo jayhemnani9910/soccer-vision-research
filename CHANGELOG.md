@@ -26,5 +26,5 @@ All notable changes to this project are documented here. The format is based on 
 
 ### Removed
 
-- `package/`: the draft player recognition package, its demos, configs and chat transcripts. It had no trained weights, and most demos printed made-up numbers. Its last fixes (#8, #9) are in the history.
-- `yt/`: the older experiment that had a vision-language model describe keyframes of a YouTube video. The soccer tool does not need it. Its last fixes (#5, #6, #7) are in the history.
+- `package/`: the draft player recognition package, its demos, configs and chat transcripts. It had no trained weights, and most demos printed made-up numbers. Issues #8 and #9 were about it.
+- `yt/`: the older experiment that had a vision-language model describe keyframes of a YouTube video. The soccer tool does not need it. Issues #5, #6 and #7 were about it.

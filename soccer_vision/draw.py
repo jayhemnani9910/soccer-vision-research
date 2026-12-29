@@ -36,7 +36,8 @@ def encoder(width: int, height: int) -> list[str] | None:
     if not shutil.which("ffmpeg"):
         return None
     trial = ["ffmpeg", "-v", "quiet", "-f", "lavfi", "-i", f"color=s={width + width % 2}x{height + height % 2}:d=0.1", "-pix_fmt", "yuv420p"]
-    return next((e for e in ENCODERS if not subprocess.run([*trial, *e, "-f", "null", "-"]).returncode), None)
+    # without the terminal: ffmpeg reads keys from it, and a run in the background would be stopped for that
+    return next((e for e in ENCODERS if not subprocess.run([*trial, *e, "-f", "null", "-"], stdin=subprocess.DEVNULL).returncode), None)
 
 
 class Writer:

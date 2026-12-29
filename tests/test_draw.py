@@ -1,9 +1,10 @@
+import subprocess
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from soccer_vision.draw import team_colours
+from soccer_vision.draw import encoder, team_colours
 
 
 @pytest.mark.parametrize(
@@ -24,3 +25,12 @@ def test_white_under_warm_lamps_is_white():
     white, yellow = team_colours(SimpleNamespace(colours=np.array([[219.0, 131, 143], [210, 125, 190]])))
     assert min(white) > 180
     assert yellow[0] < 100 < yellow[1]
+
+
+def test_looking_for_an_encoder_leaves_the_terminal_alone(monkeypatch):
+    """ffmpeg reads keys from a terminal, for which the system stops a run in the background (`analyze ... &`), and says nothing."""
+    asked = []
+    monkeypatch.setattr("soccer_vision.draw.shutil.which", lambda _: "ffmpeg")
+    monkeypatch.setattr("soccer_vision.draw.subprocess.run", lambda *_, **more: asked.append(more.get("stdin")) or SimpleNamespace(returncode=1))
+    assert encoder(320, 180) is None
+    assert asked == [subprocess.DEVNULL, subprocess.DEVNULL]

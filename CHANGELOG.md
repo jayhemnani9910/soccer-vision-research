@@ -8,8 +8,13 @@ All notable changes to this project are documented here. The format is based on 
 
 - `soccer-vision`, one command line tool that finds players, ball, teams, pitch positions and ball events in a match video with ready-made models. Results go to SQLite, CSV and an annotated video.
 - Three models look for the ball, and every candidate is weighed by its trail and the people around it. A yellow ball is found too.
-- `--quick`: about 40% less time, for a ball that is found less often.
-- A stopped run goes on where it was, with the same result.
+- Shirt numbers, read where they are large enough, and joined to players and events.
+- `clips` cuts the moments out as short videos with sound, with `--drawn` also with rings and map. `events` and `clips` can be narrowed by type, team, shirt number and score.
+- A summary per team in `show`, and the goal a team attacks (`goal_x`) with every event.
+- `--quick`: a third to a half less time, for a ball that is found less often.
+- A stopped run goes on where it was, with the same result. A link is fetched only once.
+- Clear refusals for videos that would give wrong results: a frame rate that changes along the way, recordings joined into one file with a clock that starts again, live streams, playlists. Where ffmpeg can repair the file, the message says how.
+- Only one run at a time can write to a folder (not on Windows), and a `match.db` of another program is left alone.
 - `evaluation/score.py`, which scores the tool on labelled broadcast clips: people, roles, teams, ball, positions and passes.
 - Tests that need no model files, run in CI.
 - CONTRIBUTING.md, issue and PR templates.

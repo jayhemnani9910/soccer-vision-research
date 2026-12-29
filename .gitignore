@@ -70,9 +70,6 @@ wget-log
 # Output directories
 outputs/
 
-# Written by ModelRegistry() in the working directory
-**/models/registry.json
-
 # Database
 *.db
 *.sqlite
@@ -87,6 +84,3 @@ Thumbs.db
 # /audit outputs
 graphify-out/
 .audit/
-
-# Overnight notes
-.proj/

@@ -44,7 +44,7 @@ YouTube changes often. If a link stops working, update yt-dlp (`pip install -U y
 
 Places are in metres from the centre spot, as the main camera sees the pitch: `pitch_x` runs from -52.5 (left goal) to 52.5 (right goal), `pitch_y` from -34 (far side) to 34 (near side). Teams change ends at half-time, so an event also has `goal_x`, the goal its team attacks: a shot was taken `hypot(goal_x - pitch_x, pitch_y)` metres out.
 
-You need Python 3.11 or newer. The models (about 900 MB) are downloaded on first use. A graphics card is not required, but without one it is very slow and took 8.1 GB of memory in a test. `pip install -c constraints.txt -e .` installs exactly the versions used for the numbers below.
+You need Python 3.11 or newer. The models (about 900 MB) are downloaded on first use, to `~/.cache/soccer-vision` or the folder in `SOCCER_VISION_CACHE`. A graphics card is not required, but without one it is very slow and took 8.1 GB of memory in a test. `pip install -c constraints.txt -e .` installs the versions used for the numbers below.
 
 Measured on a laptop with an RTX 3070 (8 GB):
 
@@ -57,7 +57,7 @@ The 4 minutes have 25 pictures a second and are the best of two runs, with other
 
 ## What to expect
 
-Use footage from one main camera high beside the pitch, as on TV. Then:
+Use footage from one main camera high beside the pitch, as on TV.
 
 These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate). The tool was tuned on 19 of them, and the others are partly from the same matches, so expect less on your video, above all for the ball: see the last column.
 
@@ -80,7 +80,7 @@ These are averages over 28 labelled TV clips of 30 seconds, from [SoccerNet Game
 - The passes are not tagged by hand but worked out from the labelled players and ball, so they are the clear ones. The tool reported 139 for these 60.
 - Frames where the ball is shown but has no label (286 of them) are not counted.
 
-Measure it yourself with `evaluation/score.py`.
+Measure this table yourself with `evaluation/score.py`. The numbers below it were counted once, by hand or with scripts that are not kept here.
 
 Two whole World Cup matches were run as well with `--quick`, Portugal v Spain and France v Argentina, both 2018. All 13 goals were in the lists of shots, with the right team. The first match was used to fix how a shot gets its team, the second was new to the tool. The lists had 29 and 30 shots, all with the right team. Some of them are crosses or touches just before the shot; how many was not counted.
 

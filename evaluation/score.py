@@ -177,7 +177,8 @@ def make_video(folder: Path, path: Path) -> None:
         return
     part = path.with_name("part." + path.name)
     command = ["ffmpeg", "-v", "error", "-y", "-framerate", str(FPS), "-i", str(folder / "img1" / "%06d.jpg")]
-    subprocess.run([*command, "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", str(part)], check=True)
+    command += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", str(part)]
+    subprocess.run(command, stdin=subprocess.DEVNULL, check=True)
     part.replace(path)
 
 

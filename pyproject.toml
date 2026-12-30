@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "soccer-vision"
-version = "0.1.0"
+version = "0.2.0"
 description = "Players, ball, teams and events from a soccer match video, with local models"
 readme = "README.md"
 license = "AGPL-3.0-only"

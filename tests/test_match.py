@@ -314,6 +314,22 @@ def test_a_ball_won_and_passed_on_at_once(clip, squad, fits):
     assert _passer(match, 102, {}) == (9, 1)
 
 
+def test_a_pass_long_after_the_ball_was_last_seen_at_50_fps(clip, squad, fits):
+    """Only every second frame is read, and red had the ball from 1.7 to 1.2 seconds before.
+    What white does with it 2.6 seconds later is another story."""
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.clip = replace(clip, fps=50.0, step=2)
+    match.holder = {**{n: (4, 0) for n in range(114, 140, 2)}, **{n: (9, 1) for n in range(330, 400, 2)}}
+    assert _passer(match, 200, {}) == (-1, 0)
+
+
+def test_too_little_to_name_a_team(clip, squad, fits):
+    match = assemble(clip, squad, [], {}, fits, [])
+    for spell in (100, 107, 9, 1), (120, 122, 9, 1):  # the ball flying past someone, two frames of someone later
+        match.holder = held(spell)
+        assert _passer(match, 100, {}) == (-1, -1)
+
+
 def test_a_close_call_names_no_team(clip, squad, fits):
     match = assemble(clip, squad, [], {}, fits, [])
     match.holder = held((81, 93, 4, 0), (94, 100, 9, 1))
@@ -342,6 +358,8 @@ def test_a_goalkeeper_of_unknown_team_can_pass(clip, squad):
     match = assemble(clip, squad, [], {}, {}, [])
     match.holder = held((80, 97, 13, -1), (97, 98, -1, -1), (98, 100, 4, 0))
     assert _passer(match, 101, {}) == (13, -1)
+    match.holder = held((40, 79, 4, 0), (90, 94, 4, 0), (87, 89, 13, -1), (95, 98, 14, -1))
+    assert _passer(match, 100, {}) == (4, 0)  # two of them do not add up
 
 
 def test_in_highlights_the_other_half_does_not_decide_who_shot(clip):

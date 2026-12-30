@@ -490,9 +490,10 @@ def _passer(match: Match, n: int, rows_at: dict) -> tuple[int, int]:
     last = n - round(KICK_S * clip.rate) * clip.step
     back = [match.holder[m] for m in range(last, last - round(clip.fps * HELD_S), -clip.step) if m in match.holder]
     # someone whose team is not known, mostly a goalkeeper, counts alone
-    alone = [player for player, team in back if team < 0 <= player]
-    if len(alone) > sum(team >= 0 for _, team in back):
-        return max(alone, key=alone.count), -1
+    unknown = [player for player, team in back if team < 0 <= player]
+    keeper = max(unknown, key=unknown.count, default=-1)
+    if unknown.count(keeper) > sum(team >= 0 for _, team in back):
+        return keeper, -1
     if abs(lead) <= CLOSE_CALL:
         return -1, -1
     team = int(lead > 0)

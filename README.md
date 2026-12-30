@@ -110,7 +110,7 @@ What it does not do:
 4. PARSeq, a reader for any text, reads the numbers on the shirts. A number counts when several looks agree.
 5. Shirt colours split the players into two teams, also when one plays in green. Broken tracks are joined when team, place and time fit. Goalkeepers and referees are told apart by shirt and place. Everyone's path on the pitch is smoothed over half a second, as a box that loses its feet for a moment would make a player jump.
 6. Every spot that may be the ball is weighed by its scores, by whether it moves like a ball, and by where the players' feet are. The ball is the one path that fits best. Short holes are filled in and marked, and weak stretches are left out.
-7. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball most in the second before, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
+7. T-DEED spots passes, drives, headers, crosses, throw-ins, free kicks and shots. A pass goes to the team that had the ball in the seconds before and after it, or to neither when that is a close call, a shot to the team that attacks the goal in view, anything else to the player at the ball, or to nobody when two are equally near. Many passes are missed, more so on amateur wide-angle video than on TV pictures.
 
 ## Contributing
 

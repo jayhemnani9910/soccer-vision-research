@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+
+- The team of a pass is taken from who had the ball in the 2.4 seconds before and after it, not from the last second before alone. A close call names no team.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

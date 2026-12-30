@@ -5,7 +5,7 @@ import pytest
 from conftest import BLACK, FRAMES, MATRIX, RED, WHITE, YELLOW, people, person
 
 from soccer_vision.ground import Fit, fill_between, steady, to_pitch
-from soccer_vision.match import Ends, _kicker, _smooth, assemble, crowded_share, frames_at_ball
+from soccer_vision.match import Ends, _kicker, _passer, _smooth, assemble, crowded_share, frames_at_ball
 from soccer_vision.rejoin import rejoin
 from soccer_vision.spot import Hit, peaks
 from soccer_vision.teams import GOALKEEPER, PLAYER, REFEREE, judge_shirts, split_by_shirt, team_colours
@@ -290,16 +290,42 @@ def test_too_many_people_in_a_team_are_noticed(clip, fits):
     assert crowded_share(match) == pytest.approx(0.25, abs=0.02)
 
 
+def held(*spells) -> dict[int, tuple[int, int]]:
+    """Who is at the ball, from (first frame, stop, player, team)."""
+    return {n: (player, team) for first, stop, player, team in spells for n in range(first, stop)}
+
+
 def test_a_pass_belongs_to_the_team_that_had_the_ball(clip, squad, fits):
     """The ball flies past one man of the other side just as the pass is spotted."""
     match = assemble(clip, squad, [], {}, fits, [])
-    match.holder = {**{n: (4, 0) for n in range(80, 95)}, **{n: (9, 1) for n in range(95, 98)}, **{n: (-1, -1) for n in range(98, 101)}}
-    assert _kicker(match, 100, True) == (4, 0)
-    assert _kicker(match, 97, False) == (9, 1)  # anything else is done by whoever is there
-    match.holder = {99: (-1, 1)}
-    assert _kicker(match, 100, True) == (-1, 1)  # two of one team equally near
+    match.holder = held((80, 97, 4, 0), (97, 100, 9, 1), (100, 103, -1, -1))
+    assert _passer(match, 102, {}) == (4, 0)
+    assert _kicker(match, 99, {}) == (9, 1)  # anything else is done by whoever is there
+    match.holder = held((90, 100, -1, 1))
+    assert _passer(match, 102, {}) == (-1, 1)  # two of one team equally near
     match.holder = {}
-    assert _kicker(match, 100, True) == (-1, -1)
+    assert _passer(match, 102, {}) == _kicker(match, 102, {}) == (-1, -1)
+
+
+def test_a_ball_won_and_passed_on_at_once(clip, squad, fits):
+    """Red had the ball for longer, but white took it, passed, and a white team-mate has it next."""
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.holder = held((80, 93, 4, 0), (94, 100, 9, 1), (115, 140, 10, 1))
+    assert _passer(match, 102, {}) == (9, 1)
+
+
+def test_a_close_call_names_no_team(clip, squad, fits):
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.holder = held((81, 93, 4, 0), (94, 100, 9, 1))
+    assert _passer(match, 102, {}) == (-1, -1)
+
+
+def test_what_is_seen_after_a_cut_says_nothing_about_the_pass(clip, squad, fits):
+    match = assemble(clip, squad, [], {}, fits, [])
+    match.holder = held((95, 100, 4, 0), (115, 160, 10, 1))
+    assert _passer(match, 102, {}) == (-1, -1)  # red before it, white after it
+    match.cuts = [112]
+    assert _passer(match, 102, {}) == (4, 0)
 
 
 def test_a_shot_is_by_the_team_that_attacks_that_goal(clip, fits, squad):
@@ -314,8 +340,8 @@ def test_a_shot_is_by_the_team_that_attacks_that_goal(clip, fits, squad):
 
 def test_a_goalkeeper_of_unknown_team_can_pass(clip, squad):
     match = assemble(clip, squad, [], {}, {}, [])
-    match.holder = {**{n: (13, -1) for n in range(80, 97)}, 97: (-1, -1), 98: (4, 0), 99: (4, 0)}
-    assert _kicker(match, 99, True) == (13, -1)
+    match.holder = held((80, 97, 13, -1), (97, 98, -1, -1), (98, 100, 4, 0))
+    assert _passer(match, 101, {}) == (13, -1)
 
 
 def test_in_highlights_the_other_half_does_not_decide_who_shot(clip):

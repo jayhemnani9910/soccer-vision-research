@@ -53,6 +53,11 @@ MIN_SCORE = 0.3  # the default of the network's author
 SHOWN = {"pass", "drive", "high pass", "header", "cross", "throw-in", "shot", "free kick"}
 PASSES = ("pass", "high pass", "cross")
 HELD_S = 0.8  # how far back to look for who passed
+# The parts of a pass, in seconds from it. Each counts the same: a side can have the ball for long before it, or win it
+# at the last moment, and mostly a team-mate gets it. On labelled passes, weights fitted to the parts came out equal
+PARTS = ((-2.4, -0.88), (-0.88, -0.32), (-0.32, -0.04), (0.32, 2.4))
+FEW_S = 0.12  # with the ball for no longer than this, a team hardly counts in a part
+CLOSE_CALL = 0.5  # of the 4 that all parts add up to; with no more than this between the teams, neither is named
 HEADER_S = 0.16  # how far around its time to look for who headed the ball
 HEADED = 0.35  # the ball is this near to a head, in heights of that person
 HEAD = 0.1  # where the head is in a box, from the top
@@ -450,8 +455,8 @@ def _events(match: Match, hits: "list[Hit]", ends: Ends) -> list[Event]:
         if any(abs(n - c) < clip.fps for c in match.cuts) or any(abs(hit.time - t) < SAME_MOMENT_S for t in taken):
             continue
         taken.append(hit.time)
-        last = n - round(KICK_S * clip.rate) * clip.step if hit.label in PASSES else n
-        player, team = _header(match, n, rows_at) if hit.label == "header" else _kicker(match, last, hit.label in PASSES)
+        find = _header if hit.label == "header" else _passer if hit.label in PASSES else _kicker
+        player, team = find(match, n, rows_at)
         defends_right = ends.defender(n, 1)
         goal = 0 if -1 in (team, defends_right) else -1 if team == defends_right else 1
         if hit.label == "shot" and (in_view := _goal_in_view(match, rows_at.get(n, []))):
@@ -465,17 +470,33 @@ def _events(match: Match, hits: "list[Hit]", ends: Ends) -> list[Event]:
     return sorted(events, key=lambda e: e.time)
 
 
-def _kicker(match: Match, last: int, is_pass: bool) -> tuple[int, int]:
-    """(player, team) of who had the ball up to frame `last`: the last one there. For a pass, the team that had the
-    ball most in the time before it, as the ball often flies past someone else first."""
+def _kicker(match: Match, n: int, rows_at: dict) -> tuple[int, int]:
+    """(player, team) of the last one at the ball in the half second up to frame `n`."""
+    back = (match.holder.get(m) for m in range(n, n - round(match.clip.fps * 0.5), -match.clip.step))
+    return next((who for who in back if who), (-1, -1))
+
+
+def _passer(match: Match, n: int, rows_at: dict) -> tuple[int, int]:
+    """(player, team) of who passed at frame `n`. The one nearest to the ball just then is often an opponent it flies
+    past, so the team is the one that had the ball before and after, and the player the last of that team at it."""
     clip = match.clip
-    back = [match.holder[m] for m in range(last, last - round(clip.fps * (HELD_S if is_pass else 0.5)), -clip.step) if m in match.holder]
+    shot = bisect.bisect_right(match.cuts, n)
+    lead = 0.0
+    for start, stop in PARTS:
+        first, last = (n + round(s * clip.rate) * clip.step for s in (start, stop))
+        teams = [match.holder[m][1] for m in range(first, last, clip.step) if m in match.holder and bisect.bisect_right(match.cuts, m) == shot]
+        a, b = teams.count(0), teams.count(1)
+        lead += (b - a) / (a + b + FEW_S * clip.rate)
+    last = n - round(KICK_S * clip.rate) * clip.step
+    back = [match.holder[m] for m in range(last, last - round(clip.fps * HELD_S), -clip.step) if m in match.holder]
     # someone whose team is not known, mostly a goalkeeper, counts alone
-    sides = [(team, -1 if team >= 0 else player) for player, team in back if team >= 0 or player >= 0]
-    if not is_pass or not sides:
-        return back[0] if back else (-1, -1)
-    team, alone = max(sides, key=sides.count)  # the later one when equal
-    return next(((p, t) for p, t in back if t == team and p >= 0 and alone in (-1, p)), (-1, team))
+    alone = [player for player, team in back if team < 0 <= player]
+    if len(alone) > sum(team >= 0 for _, team in back):
+        return max(alone, key=alone.count), -1
+    if abs(lead) <= CLOSE_CALL:
+        return -1, -1
+    team = int(lead > 0)
+    return next((p for p, t in back if t == team and p >= 0), -1), team
 
 
 def _header(match: Match, n: int, rows_at: dict) -> tuple[int, int]:

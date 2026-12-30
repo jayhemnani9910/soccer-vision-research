@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format is based on 
 ### Changed
 
 - The team of a pass is taken from who had the ball in the 2.4 seconds before and after it, not from the last second before alone. A close call names no team and no player.
+- `evaluation/score.py` counts passes given to the wrong team (`passes_with_wrong_team`) apart from those given to none.
 
 ## [0.2.0] - 2026-12-29
 

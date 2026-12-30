@@ -155,6 +155,7 @@ def score(folder: Path, result: Path) -> dict:
         "passes": len(passes),
         "passes_found": len(matched),
         "passes_with_right_team": sum(name[kicks[j][1]] == passes[i][1] for i, j in matched),
+        "passes_with_wrong_team": sum(kicks[j][1] is not None and name[kicks[j][1]] != passes[i][1] for i, j in matched),
         "passes_reported": len(kicks),
         "action": action,
         "action_s": action_s,
